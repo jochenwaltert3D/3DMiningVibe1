@@ -10,6 +10,9 @@ namespace ThreeDMiningVibe1
     {
         public static GnomePlayerController ActiveTarget { get; private set; }
 
+        private const float MoveDeadzoneSqr = 0.0001f;
+        private const float AnimatorMoveThreshold = 0.05f;
+
         [Header("Aktives Ziel")]
         [SerializeField] private bool setAsActiveOnEnable = true;
 
@@ -18,15 +21,54 @@ namespace ThreeDMiningVibe1
         [SerializeField] private float turnSpeed = 12f;
         [SerializeField] private Transform cameraReference;
 
+        [Header("Blickrichtung")]
+        [Tooltip("Y-Drehung nach LookRotation. 180°, wenn die Modell-Vorwärtsachse entgegen Unity Z+ zeigt. Im Play-Modus mit [ und ] in Schritten testen, oder über das Komponenten-Kontextmenü.")]
+        [SerializeField] private float modelForwardYawOffset = 180f;
+        [SerializeField] private bool adjustYawOffsetInPlayMode = true;
+        [SerializeField] private float yawNudgeStep = 15f;
+
+        [Header("Animator")]
+        [SerializeField] private Animator animator;
+
+        [Header("Prozeduraler Schritt")]
+        [Tooltip("Hebt und watschelt das sichtbare Kind beim Gehen und führt es beim Anhalten in die Ausgangslage zurück. Ausschalten, sobald ein Lauf-Clip die Beine animiert.")]
+        [SerializeField] private bool useProceduralStepBounce = true;
+        [SerializeField] private Transform visualChild;
+        [SerializeField] private float stepFrequency = 9f;
+        [SerializeField] private float stepHeight = 0.045f;
+        [SerializeField] private float stepSway = 0.02f;
+        [SerializeField] private float stepRollDegrees = 5f;
+        [SerializeField] private float stepReturnSpeed = 10f;
+
         [Header("Schwerkraft (falls CharacterController vorhanden)")]
         [SerializeField] private float gravity = -20f;
 
         private CharacterController _characterController;
         private float _verticalVelocity;
+        private float _planarSpeed;
+        private float _stepPhase;
+        private float _cachedYawOffset = float.NaN;
+        private Quaternion _modelYawRotation = Quaternion.identity;
+        private bool _hasSpeedParameter;
+        private bool _hasIsMovingParameter;
+        private int _speedParameterHash;
+        private int _isMovingParameterHash;
+        private VisualRestPose[] _visualRests = System.Array.Empty<VisualRestPose>();
+
+        private struct VisualRestPose
+        {
+            public Transform Target;
+            public Vector3 LocalPosition;
+            public Quaternion LocalRotation;
+        }
 
         private void Awake()
         {
             _characterController = GetComponent<CharacterController>();
+            ResolveAnimator();
+            CacheAnimatorParameters();
+            ResolveVisualChild();
+            CacheVisualRestPoses();
         }
 
         private void OnEnable()
@@ -35,10 +77,19 @@ namespace ThreeDMiningVibe1
             {
                 SetAsActiveTarget();
             }
+
+            if (_animator == null)
+            {
+                ResolveAnimator();
+            }
+
+            CacheAnimatorParameters();
         }
 
         private void OnDisable()
         {
+            RestoreVisualImmediate();
+
             if (ActiveTarget == this)
             {
                 ActiveTarget = null;
@@ -50,8 +101,52 @@ namespace ThreeDMiningVibe1
             ActiveTarget = this;
         }
 
+        public void SetModelForwardYaw(float yawDegrees)
+        {
+            modelForwardYawOffset = Mathf.Repeat(yawDegrees, 360f);
+            _cachedYawOffset = float.NaN;
+        }
+
+        public void AddModelForwardYaw(float deltaDegrees)
+        {
+            SetModelForwardYaw(modelForwardYawOffset + deltaDegrees);
+        }
+
+        [ContextMenu("Blick-Offset −90°")]
+        private void ContextYawMinus90()
+        {
+            AddModelForwardYaw(-90f);
+        }
+
+        [ContextMenu("Blick-Offset +90°")]
+        private void ContextYawPlus90()
+        {
+            AddModelForwardYaw(90f);
+        }
+
+        [ContextMenu("Blick-Offset auf 0°")]
+        private void ContextYawZero()
+        {
+            SetModelForwardYaw(0f);
+        }
+
+        [ContextMenu("Blick-Offset auf 180°")]
+        private void ContextYaw180()
+        {
+            SetModelForwardYaw(180f);
+        }
+
+        [ContextMenu("Animator-Parameter neu einlesen")]
+        private void ContextRefreshAnimatorParameters()
+        {
+            ResolveAnimator();
+            CacheAnimatorParameters();
+        }
+
         private void Update()
         {
+            ApplyPlayModeYawNudge();
+
             Vector2 moveInput = ReadMoveInput();
             if (moveInput.sqrMagnitude > 1f)
             {
@@ -61,9 +156,9 @@ namespace ThreeDMiningVibe1
             Transform cam = ResolveCameraTransform();
             Vector3 moveDirection = CalculateWorldMoveDirection(moveInput, cam);
 
-            if (moveDirection.sqrMagnitude > 0.0001f)
+            if (moveDirection.sqrMagnitude > MoveDeadzoneSqr)
             {
-                Quaternion targetRotation = Quaternion.LookRotation(moveDirection, Vector3.up);
+                Quaternion targetRotation = Quaternion.LookRotation(moveDirection, Vector3.up) * ModelYawRotation();
                 transform.rotation = Quaternion.Slerp(
                     transform.rotation,
                     targetRotation,
@@ -71,7 +166,69 @@ namespace ThreeDMiningVibe1
                 );
             }
 
+            _planarSpeed = moveDirection.magnitude * moveSpeed;
             ApplyMovement(moveDirection);
+            ApplyAnimatorLocomotion(_planarSpeed);
+        }
+
+        private void LateUpdate()
+        {
+            UpdateProceduralStep(_planarSpeed);
+        }
+
+        private Quaternion ModelYawRotation()
+        {
+            if (!Mathf.Approximately(_cachedYawOffset, modelForwardYawOffset))
+            {
+                _cachedYawOffset = modelForwardYawOffset;
+                _modelYawRotation = Quaternion.Euler(0f, modelForwardYawOffset, 0f);
+            }
+
+            return _modelYawRotation;
+        }
+
+        private void ApplyPlayModeYawNudge()
+        {
+            if (!adjustYawOffsetInPlayMode || !Application.isPlaying || Mathf.Abs(yawNudgeStep) < 0.001f)
+            {
+                return;
+            }
+
+            float delta = 0f;
+#if ENABLE_INPUT_SYSTEM
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard != null)
+            {
+                if (keyboard.leftBracketKey.wasPressedThisFrame)
+                {
+                    delta -= yawNudgeStep;
+                }
+
+                if (keyboard.rightBracketKey.wasPressedThisFrame)
+                {
+                    delta += yawNudgeStep;
+                }
+            }
+            else
+#endif
+            {
+#if ENABLE_LEGACY_INPUT_MANAGER
+                if (Input.GetKeyDown(KeyCode.LeftBracket))
+                {
+                    delta -= yawNudgeStep;
+                }
+
+                if (Input.GetKeyDown(KeyCode.RightBracket))
+                {
+                    delta += yawNudgeStep;
+                }
+#endif
+            }
+
+            if (Mathf.Abs(delta) > 0.001f)
+            {
+                AddModelForwardYaw(delta);
+            }
         }
 
         private Vector2 ReadMoveInput()
@@ -134,7 +291,7 @@ namespace ThreeDMiningVibe1
             {
                 forward = cam.forward;
                 forward.y = 0f;
-                if (forward.sqrMagnitude < 0.0001f)
+                if (forward.sqrMagnitude < MoveDeadzoneSqr)
                 {
                     forward = Vector3.forward;
                 }
@@ -142,7 +299,7 @@ namespace ThreeDMiningVibe1
 
                 right = cam.right;
                 right.y = 0f;
-                if (right.sqrMagnitude < 0.0001f)
+                if (right.sqrMagnitude < MoveDeadzoneSqr)
                 {
                     right = Vector3.right;
                 }
@@ -176,6 +333,223 @@ namespace ThreeDMiningVibe1
             {
                 transform.position += horizontalDirection * (moveSpeed * Time.deltaTime);
             }
+        }
+
+        private void ResolveAnimator()
+        {
+            if (animator != null)
+            {
+                return;
+            }
+
+            animator = GetComponent<Animator>();
+            if (animator == null)
+            {
+                animator = GetComponentInChildren<Animator>(true);
+            }
+        }
+
+        private void CacheAnimatorParameters()
+        {
+            _hasSpeedParameter = false;
+            _hasIsMovingParameter = false;
+
+            if (animator == null || animator.runtimeAnimatorController == null)
+            {
+                return;
+            }
+
+            AnimatorControllerParameter[] parameters = animator.parameters;
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                AnimatorControllerParameter parameter = parameters[i];
+                if (parameter.type == AnimatorControllerParameterType.Float && parameter.name == "Speed")
+                {
+                    _hasSpeedParameter = true;
+                    _speedParameterHash = parameter.nameHash;
+                }
+                else if (parameter.type == AnimatorControllerParameterType.Bool && parameter.name == "IsMoving")
+                {
+                    _hasIsMovingParameter = true;
+                    _isMovingParameterHash = parameter.nameHash;
+                }
+            }
+        }
+
+        private void ApplyAnimatorLocomotion(float planarSpeed)
+        {
+            if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null)
+            {
+                return;
+            }
+
+            if (_hasSpeedParameter)
+            {
+                animator.SetFloat(_speedParameterHash, planarSpeed);
+            }
+
+            if (_hasIsMovingParameter)
+            {
+                animator.SetBool(_isMovingParameterHash, planarSpeed > AnimatorMoveThreshold);
+            }
+        }
+
+        private void ResolveVisualChild()
+        {
+            if (visualChild == transform)
+            {
+                visualChild = null;
+            }
+        }
+
+        private void CacheVisualRestPoses()
+        {
+            if (visualChild != null && visualChild != transform)
+            {
+                _visualRests = new[] { CaptureRest(visualChild) };
+                return;
+            }
+
+            int rigCount = CountVisualCandidates(skipSkinnedRenderers: true);
+            bool bounceRigOnly = rigCount > 0;
+            int count = bounceRigOnly ? rigCount : CountVisualCandidates(skipSkinnedRenderers: false);
+            if (count == 0)
+            {
+                _visualRests = System.Array.Empty<VisualRestPose>();
+                return;
+            }
+
+            _visualRests = new VisualRestPose[count];
+            int index = 0;
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                Transform child = transform.GetChild(i);
+                if (!IsVisualCandidate(child, skipSkinnedRenderers: bounceRigOnly))
+                {
+                    continue;
+                }
+
+                _visualRests[index++] = CaptureRest(child);
+            }
+
+            if (_visualRests.Length == 1)
+            {
+                visualChild = _visualRests[0].Target;
+            }
+        }
+
+        private int CountVisualCandidates(bool skipSkinnedRenderers)
+        {
+            int count = 0;
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                if (IsVisualCandidate(transform.GetChild(i), skipSkinnedRenderers))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        private static bool IsVisualCandidate(Transform child, bool skipSkinnedRenderers)
+        {
+            if (child == null || child.GetComponent<Camera>() != null)
+            {
+                return false;
+            }
+
+            if (skipSkinnedRenderers && child.GetComponent<SkinnedMeshRenderer>() != null)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private static VisualRestPose CaptureRest(Transform target)
+        {
+            return new VisualRestPose
+            {
+                Target = target,
+                LocalPosition = target.localPosition,
+                LocalRotation = target.localRotation
+            };
+        }
+
+        private void UpdateProceduralStep(float planarSpeed)
+        {
+            if (_visualRests.Length == 0)
+            {
+                return;
+            }
+
+            bool stepping = useProceduralStepBounce && planarSpeed > AnimatorMoveThreshold;
+            if (stepping)
+            {
+                float stride = Mathf.Clamp01(planarSpeed / Mathf.Max(moveSpeed, 0.01f));
+                _stepPhase += Time.deltaTime * stepFrequency * Mathf.Lerp(0.65f, 1f, stride);
+                float wave = Mathf.Sin(_stepPhase);
+                Vector3 offset = new Vector3(wave * stepSway * stride, Mathf.Abs(wave) * stepHeight * stride, 0f);
+                Quaternion roll = Quaternion.Euler(0f, 0f, wave * stepRollDegrees * stride);
+                ApplyVisualOffset(offset, roll);
+                return;
+            }
+
+            float blend = 1f - Mathf.Exp(-stepReturnSpeed * Time.deltaTime);
+            bool settled = true;
+            for (int i = 0; i < _visualRests.Length; i++)
+            {
+                Transform visual = _visualRests[i].Target;
+                if (visual == null)
+                {
+                    continue;
+                }
+
+                visual.localPosition = Vector3.Lerp(visual.localPosition, _visualRests[i].LocalPosition, blend);
+                visual.localRotation = Quaternion.Slerp(visual.localRotation, _visualRests[i].LocalRotation, blend);
+                if ((visual.localPosition - _visualRests[i].LocalPosition).sqrMagnitude > 0.0000001f)
+                {
+                    settled = false;
+                }
+            }
+
+            if (settled)
+            {
+                _stepPhase = 0f;
+            }
+        }
+
+        private void ApplyVisualOffset(Vector3 localOffset, Quaternion localRoll)
+        {
+            for (int i = 0; i < _visualRests.Length; i++)
+            {
+                Transform visual = _visualRests[i].Target;
+                if (visual == null)
+                {
+                    continue;
+                }
+
+                visual.localPosition = _visualRests[i].LocalPosition + localOffset;
+                visual.localRotation = _visualRests[i].LocalRotation * localRoll;
+            }
+        }
+
+        private void RestoreVisualImmediate()
+        {
+            for (int i = 0; i < _visualRests.Length; i++)
+            {
+                Transform visual = _visualRests[i].Target;
+                if (visual == null)
+                {
+                    continue;
+                }
+
+                visual.localPosition = _visualRests[i].LocalPosition;
+                visual.localRotation = _visualRests[i].LocalRotation;
+            }
+
+            _stepPhase = 0f;
         }
     }
 }
