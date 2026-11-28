@@ -5910,7 +5910,10 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 100020, guid: bf39294e5fbf9314281585172bbdf671, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1063780946}
   m_SourcePrefab: {fileID: 100100000, guid: bf39294e5fbf9314281585172bbdf671, type: 3}
 --- !u!1 &820358431
 GameObject:
@@ -7241,6 +7244,28 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1056369975}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &1063780943 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 100020, guid: bf39294e5fbf9314281585172bbdf671, type: 3}
+  m_PrefabInstance: {fileID: 808588468}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &1063780946
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1063780943}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2d33f06ac81387e42b741154259e0dae, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThreeDMiningVibe1.GnomePlayerController
+  setAsActiveOnEnable: 1
+  moveSpeed: 4.5
+  turnSpeed: 12
+  cameraReference: {fileID: 0}
+  gravity: -20
 --- !u!1 &1068610675
 GameObject:
   m_ObjectHideFlags: 0
