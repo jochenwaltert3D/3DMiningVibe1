@@ -1,5 +1,6 @@
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace ThreeDMiningVibe1
 {
@@ -74,6 +75,74 @@ namespace ThreeDMiningVibe1
         private static void SetSelectedYawTo0()
         {
             ApplyYawToSelection(0f);
+        }
+
+        [MenuItem("Tools/3D Mining Vibe/Zwerg-Kapsel auf Boden setzen")]
+        private static void FitGnomeCapsules()
+        {
+            GnomePlayerController[] controllers = Object.FindObjectsByType<GnomePlayerController>(
+                FindObjectsInactive.Include);
+            if (controllers.Length == 0)
+            {
+                Debug.Log("Kein GnomePlayerController in der offenen Szene.");
+                return;
+            }
+
+            for (int i = 0; i < controllers.Length; i++)
+            {
+                GnomePlayerController controller = controllers[i];
+                CharacterController body = controller.GetComponent<CharacterController>();
+                if (body == null)
+                {
+                    body = Undo.AddComponent<CharacterController>(controller.gameObject);
+                }
+
+                Undo.RecordObject(controller, "Zwerg-Kapsel");
+                Undo.RecordObject(controller.transform, "Zwerg-Kapsel");
+                Undo.RecordObject(body, "Zwerg-Kapsel");
+                controller.ConfigureGroundCapsule();
+                EditorUtility.SetDirty(body);
+                EditorUtility.SetDirty(controller);
+                EditorUtility.SetDirty(controller.transform);
+            }
+        }
+
+        [MenuItem("Tools/3D Mining Vibe/Boden- und Block-Collider prüfen")]
+        private static void EnsureGroundAndBlockColliders()
+        {
+            int added = 0;
+            GameObject[] roots = SceneManager.GetActiveScene().GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                if (roots[i].name != "Boden" && roots[i].name != "BlockRaster")
+                {
+                    continue;
+                }
+
+                MeshFilter[] meshes = roots[i].GetComponentsInChildren<MeshFilter>(true);
+                for (int m = 0; m < meshes.Length; m++)
+                {
+                    GameObject target = meshes[m].gameObject;
+                    Collider existing = target.GetComponent<Collider>();
+                    if (existing != null)
+                    {
+                        Undo.RecordObject(existing, "Collider aktivieren");
+                        existing.enabled = true;
+                        existing.isTrigger = false;
+                        EditorUtility.SetDirty(existing);
+                        continue;
+                    }
+
+                    BoxCollider box = Undo.AddComponent<BoxCollider>(target);
+                    box.isTrigger = false;
+                    EditorUtility.SetDirty(box);
+                    added++;
+                }
+            }
+
+            Debug.Log(added == 0
+                ? "Boden und BlockRaster haben bereits Collider."
+                : "Fehlende BoxCollider ergänzt: " + added);
         }
 
         private static void ApplyYawToSelection(float yawDegrees)

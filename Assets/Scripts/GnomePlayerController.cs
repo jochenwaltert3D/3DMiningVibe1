@@ -18,7 +18,8 @@ namespace ThreeDMiningVibe1
 
         [Header("Bewegung (WASD)")]
         [SerializeField] private float moveSpeed = 4.5f;
-        [SerializeField] private float turnSpeed = 12f;
+        [SerializeField] private float moveAcceleration = 22f;
+        [SerializeField] private float turnSpeed = 14f;
         [SerializeField] private Transform cameraReference;
 
         [Header("Blickrichtung")]
@@ -40,12 +41,18 @@ namespace ThreeDMiningVibe1
         [SerializeField] private float stepRollDegrees = 5f;
         [SerializeField] private float stepReturnSpeed = 10f;
 
-        [Header("Schwerkraft (falls CharacterController vorhanden)")]
+        [Header("Boden")]
+        [Tooltip("Legt eine Kapsel um die sichtbaren Renderer und setzt den Zwerg auf den nächsten Boden darunter.")]
+        [SerializeField] private bool fitCapsuleToRenderers = true;
         [SerializeField] private float gravity = -20f;
+
+        private static bool _worldCollidersChecked;
+        private static readonly RaycastHit[] GroundHits = new RaycastHit[32];
 
         private CharacterController _characterController;
         private float _verticalVelocity;
         private float _planarSpeed;
+        private Vector3 _planarVelocity;
         private float _stepPhase;
         private float _cachedYawOffset = float.NaN;
         private Quaternion _modelYawRotation = Quaternion.identity;
@@ -64,7 +71,8 @@ namespace ThreeDMiningVibe1
 
         private void Awake()
         {
-            _characterController = GetComponent<CharacterController>();
+            EnsureMiningWorldColliders();
+            ConfigureGroundCapsule();
             ResolveAnimator();
             CacheAnimatorParameters();
             ResolveVisualChild();
@@ -78,7 +86,7 @@ namespace ThreeDMiningVibe1
                 SetAsActiveTarget();
             }
 
-            if (_animator == null)
+            if (animator == null)
             {
                 ResolveAnimator();
             }
@@ -99,6 +107,57 @@ namespace ThreeDMiningVibe1
         public void SetAsActiveTarget()
         {
             ActiveTarget = this;
+        }
+
+        public Vector3 PlanarLookDirection
+        {
+            get
+            {
+                Vector3 facing = (transform.rotation * Quaternion.Inverse(ModelYawRotation())) * Vector3.forward;
+                facing.y = 0f;
+                if (facing.sqrMagnitude < MoveDeadzoneSqr)
+                {
+                    return Vector3.forward;
+                }
+
+                return facing.normalized;
+            }
+        }
+
+        public void FaceWorldDirection(Vector3 worldDirection)
+        {
+            worldDirection.y = 0f;
+            if (worldDirection.sqrMagnitude < MoveDeadzoneSqr)
+            {
+                return;
+            }
+
+            transform.rotation = Quaternion.LookRotation(worldDirection.normalized, Vector3.up) * ModelYawRotation();
+        }
+
+        public void ConfigureGroundCapsule()
+        {
+            _characterController = GetComponent<CharacterController>();
+            if (_characterController == null)
+            {
+                _characterController = gameObject.AddComponent<CharacterController>();
+            }
+
+            if (fitCapsuleToRenderers && TryGetCombinedRendererBounds(out Bounds visual))
+            {
+                ApplyCapsule(visual, scaleAffectsCapsule: true);
+                if (!CapsuleMatchesVisualHeight(visual.size.y))
+                {
+                    ApplyCapsule(visual, scaleAffectsCapsule: false);
+                }
+            }
+            else
+            {
+                ApplyFallbackCapsule();
+            }
+
+            ClampCapsuleConstraints();
+            SnapCapsuleToGround();
         }
 
         public void SetModelForwardYaw(float yawDegrees)
@@ -156,18 +215,21 @@ namespace ThreeDMiningVibe1
             Transform cam = ResolveCameraTransform();
             Vector3 moveDirection = CalculateWorldMoveDirection(moveInput, cam);
 
-            if (moveDirection.sqrMagnitude > MoveDeadzoneSqr)
+            Vector3 desiredVelocity = moveDirection * moveSpeed;
+            float accel = Mathf.Max(0.01f, moveAcceleration);
+            _planarVelocity = Vector3.MoveTowards(_planarVelocity, desiredVelocity, accel * Time.deltaTime);
+
+            Vector3 faceDirection = moveDirection.sqrMagnitude > MoveDeadzoneSqr ? moveDirection : _planarVelocity;
+            faceDirection.y = 0f;
+            if (faceDirection.sqrMagnitude > MoveDeadzoneSqr)
             {
-                Quaternion targetRotation = Quaternion.LookRotation(moveDirection, Vector3.up) * ModelYawRotation();
-                transform.rotation = Quaternion.Slerp(
-                    transform.rotation,
-                    targetRotation,
-                    turnSpeed * Time.deltaTime
-                );
+                Quaternion targetRotation = Quaternion.LookRotation(faceDirection.normalized, Vector3.up) * ModelYawRotation();
+                float turnBlend = 1f - Mathf.Exp(-turnSpeed * Time.deltaTime);
+                transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, turnBlend);
             }
 
-            _planarSpeed = moveDirection.magnitude * moveSpeed;
-            ApplyMovement(moveDirection);
+            _planarSpeed = _planarVelocity.magnitude;
+            ApplyMovement(_planarVelocity);
             ApplyAnimatorLocomotion(_planarSpeed);
         }
 
@@ -315,8 +377,186 @@ namespace ThreeDMiningVibe1
             return dir.sqrMagnitude > 1f ? dir.normalized : dir;
         }
 
-        private void ApplyMovement(Vector3 horizontalDirection)
+        private static void EnsureMiningWorldColliders()
         {
+            if (_worldCollidersChecked)
+            {
+                return;
+            }
+
+            _worldCollidersChecked = true;
+            EnsureCollidersOnNamedObject("Boden");
+            EnsureCollidersOnNamedObject("BlockRaster");
+        }
+
+        private static void EnsureCollidersOnNamedObject(string objectName)
+        {
+            GameObject root = GameObject.Find(objectName);
+            if (root == null)
+            {
+                return;
+            }
+
+            Transform[] transforms = root.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < transforms.Length; i++)
+            {
+                Transform child = transforms[i];
+                if (child.GetComponent<MeshFilter>() == null)
+                {
+                    continue;
+                }
+
+                Collider existing = child.GetComponent<Collider>();
+                if (existing != null)
+                {
+                    existing.enabled = true;
+                    existing.isTrigger = false;
+                    continue;
+                }
+
+                BoxCollider box = child.gameObject.AddComponent<BoxCollider>();
+                box.isTrigger = false;
+            }
+        }
+
+        private bool TryGetCombinedRendererBounds(out Bounds bounds)
+        {
+            Renderer[] renderers = GetComponentsInChildren<Renderer>(true);
+            bool any = false;
+            bounds = default;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer renderer = renderers[i];
+                if (renderer == null || renderer.bounds.size.sqrMagnitude < 0.0001f)
+                {
+                    continue;
+                }
+
+                if (!any)
+                {
+                    bounds = renderer.bounds;
+                    any = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(renderer.bounds);
+                }
+            }
+
+            return any && bounds.size.y > 0.05f;
+        }
+
+        private void ApplyCapsule(Bounds visual, bool scaleAffectsCapsule)
+        {
+            float scaleY = scaleAffectsCapsule ? Mathf.Max(Mathf.Abs(transform.lossyScale.y), 0.0001f) : 1f;
+            float scaleHorizontal = scaleAffectsCapsule
+                ? Mathf.Max(Mathf.Abs(transform.lossyScale.x), Mathf.Abs(transform.lossyScale.z), 0.0001f)
+                : 1f;
+
+            float worldHeight = Mathf.Max(visual.size.y, 0.3f);
+            float worldRadius = Mathf.Clamp(Mathf.Max(visual.extents.x, visual.extents.z) * 0.35f, 0.12f, worldHeight * 0.4f);
+            float height = worldHeight / scaleY;
+            float radius = worldRadius / scaleHorizontal;
+            height = Mathf.Max(height, radius * 2f + 0.05f);
+
+            Vector3 center = scaleAffectsCapsule
+                ? transform.InverseTransformPoint(visual.center)
+                : visual.center - transform.position;
+            center.x = 0f;
+            center.z = 0f;
+
+            _characterController.height = height;
+            _characterController.radius = radius;
+            _characterController.center = center;
+        }
+
+        private void ApplyFallbackCapsule()
+        {
+            _characterController.height = 1.2f;
+            _characterController.radius = 0.3f;
+            _characterController.center = new Vector3(0f, 0.6f, 0f);
+        }
+
+        private bool CapsuleMatchesVisualHeight(float visualWorldHeight)
+        {
+            float capsuleHeight = _characterController.bounds.size.y;
+            if (capsuleHeight < 0.01f || visualWorldHeight < 0.01f)
+            {
+                return false;
+            }
+
+            float ratio = capsuleHeight / visualWorldHeight;
+            return ratio > 0.75f && ratio < 1.25f;
+        }
+
+        private void ClampCapsuleConstraints()
+        {
+            float radius = Mathf.Max(0.05f, _characterController.radius);
+            float height = Mathf.Max(_characterController.height, radius * 2f + 0.05f);
+            _characterController.radius = radius;
+            _characterController.height = height;
+            _characterController.skinWidth = Mathf.Min(0.03f, radius * 0.2f);
+            _characterController.stepOffset = Mathf.Clamp(height * 0.15f, 0.01f, height);
+            _characterController.slopeLimit = 50f;
+            _characterController.minMoveDistance = 0f;
+        }
+
+        private void SnapCapsuleToGround()
+        {
+            if (_characterController == null)
+            {
+                return;
+            }
+
+            Bounds capsule = _characterController.bounds;
+            Vector3 origin = new Vector3(capsule.center.x, capsule.max.y + 0.25f, capsule.center.z);
+            float distance = capsule.size.y + 8f;
+            int count = Physics.RaycastNonAlloc(
+                origin,
+                Vector3.down,
+                GroundHits,
+                distance,
+                Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore);
+
+            float bestDistance = float.PositiveInfinity;
+            float groundY = 0f;
+            bool found = false;
+            for (int i = 0; i < count; i++)
+            {
+                Collider col = GroundHits[i].collider;
+                if (col == null || col.transform == transform || col.transform.IsChildOf(transform))
+                {
+                    continue;
+                }
+
+                if (GroundHits[i].distance < bestDistance)
+                {
+                    bestDistance = GroundHits[i].distance;
+                    groundY = GroundHits[i].point.y;
+                    found = true;
+                }
+            }
+
+            if (!found)
+            {
+                return;
+            }
+
+            float delta = groundY - capsule.min.y;
+            if (Mathf.Abs(delta) > 0.001f)
+            {
+                transform.position += new Vector3(0f, delta, 0f);
+            }
+        }
+
+        private void ApplyMovement(Vector3 planarVelocity)
+        {
+            if (_characterController == null)
+            {
+                _characterController = GetComponent<CharacterController>();
+            }
+
             if (_characterController != null)
             {
                 if (_characterController.isGrounded && _verticalVelocity < 0f)
@@ -325,13 +565,13 @@ namespace ThreeDMiningVibe1
                 }
 
                 _verticalVelocity += gravity * Time.deltaTime;
-                Vector3 velocity = horizontalDirection * moveSpeed;
+                Vector3 velocity = planarVelocity;
                 velocity.y = _verticalVelocity;
                 _characterController.Move(velocity * Time.deltaTime);
             }
             else
             {
-                transform.position += horizontalDirection * (moveSpeed * Time.deltaTime);
+                transform.position += planarVelocity * Time.deltaTime;
             }
         }
 
