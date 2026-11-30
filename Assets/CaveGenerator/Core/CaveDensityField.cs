@@ -149,6 +149,18 @@ namespace CaveSystem
         public int SegmentCount => _segments.Length;
 
         /// <summary>
+        /// Punkte hinter der Eingangsebene. Dort soll kein Fels in den angrenzenden Raum ragen.
+        /// </summary>
+        public bool IsBehindMouth(Vector3 world)
+        {
+            if (_segments.Length == 0 || _segments[0].abLenSq < 0.0001f)
+                return false;
+
+            Vector3 forward = _segments[0].ab.normalized;
+            return Vector3.Dot(world - _segments[0].a, forward) < -0.05f;
+        }
+
+        /// <summary>
         /// Beschränkt die nächste Abfrage auf Segmente, die den Chunk berühren.
         /// </summary>
         public void SetSegmentFilter(List<int> filter)
@@ -220,6 +232,25 @@ namespace CaveSystem
             if (best == float.MaxValue)
                 return 8f;
 
+            if (_segments.Length > 0 && _segments[0].abLenSq > 0.0001f)
+            {
+                Segment mouth = _segments[0];
+                Vector3 forward = mouth.ab.normalized;
+                Vector3 rel = p - mouth.a;
+                float along = Vector3.Dot(rel, forward);
+                if (along < 0.08f)
+                {
+                    Vector3 side = rel - forward * along;
+                    float horizontal = Mathf.Sqrt(side.x * side.x + side.z * side.z);
+                    float openingWidth = mouth.radiusA * 1.12f;
+                    float floorY = -FloorDrop(mouth.radiusA);
+                    float ceilingY = mouth.radiusA * 0.84f;
+                    bool insideMouth = horizontal < openingWidth && side.y > floorY - 0.02f && side.y < ceilingY;
+                    // Hinter der Mündung bleibt die Röhre offen, daneben liegt dichter Fels für den Rahmen.
+                    return insideMouth ? -1.5f : Mathf.Max(best, 1.25f);
+                }
+            }
+
             // Dünne Scheidewände zwischen zwei Stollen auf mindestens ~0.7 m Fels aufdicken.
             if (best > 0f && second < 0.85f)
             {
@@ -238,6 +269,20 @@ namespace CaveSystem
 
             float noise = Mathf.Clamp(macro + strata + chip + floor, -_noiseLimit, _noiseLimit);
             return best + noise;
+        }
+
+        float FloorDrop(float radius)
+        {
+            float flatten = Mathf.Max(1f, _profile.floorFlatten);
+            float drop = radius * 0.65f;
+            for (int i = 0; i < 6; i++)
+            {
+                float depth = Mathf.Clamp01(drop / Mathf.Max(radius, 0.001f));
+                float scale = Mathf.Lerp(1f, flatten, depth * depth);
+                drop = radius / Mathf.Max(0.25f, scale);
+            }
+
+            return drop;
         }
 
         /// <summary>

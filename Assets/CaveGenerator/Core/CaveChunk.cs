@@ -80,6 +80,8 @@ namespace CaveSystem
                     for (int x = x0; x <= x1; x++)
                     {
                         var coord = new Vector3Int(x, y, z);
+                        if (EntirelyBehindEntrance(BoundsOf(profile, coord), nodes, segments))
+                            continue;
                         if (Touches(BoundsOf(profile, coord), nodes, segments, margin))
                             coords.Add(coord);
                     }
@@ -148,6 +150,29 @@ namespace CaveSystem
             var dressing = new GameObject("Dressing");
             dressing.transform.SetParent(go.transform, false);
             return chunk;
+        }
+
+        static bool EntirelyBehindEntrance(Bounds chunk, IReadOnlyList<CaveNode> nodes, IReadOnlyList<CaveSegment> segments)
+        {
+            if (segments.Count == 0)
+                return false;
+
+            CaveSegment first = segments[0];
+            if (first.from < 0 || first.to < 0 || first.from >= nodes.Count || first.to >= nodes.Count)
+                return false;
+
+            Vector3 forward = nodes[first.to].position - nodes[first.from].position;
+            if (forward.sqrMagnitude < 0.0001f)
+                return false;
+
+            forward.Normalize();
+            Vector3 entrance = nodes[first.from].position;
+            Vector3 farthest = chunk.center;
+            Vector3 ext = chunk.extents;
+            farthest.x += Mathf.Sign(forward.x) * ext.x;
+            farthest.y += Mathf.Sign(forward.y) * ext.y;
+            farthest.z += Mathf.Sign(forward.z) * ext.z;
+            return Vector3.Dot(farthest - entrance, forward) < -0.15f;
         }
 
         static bool Touches(Bounds chunk, IReadOnlyList<CaveNode> nodes, IReadOnlyList<CaveSegment> segments, float margin)

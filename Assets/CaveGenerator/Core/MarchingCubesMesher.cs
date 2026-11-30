@@ -178,6 +178,12 @@ namespace CaveSystem
                 if (Vector3.Cross(b - a, c - a).sqrMagnitude < 1e-12f)
                     continue;
 
+                Vector3 wa = chunkOrigin + a;
+                Vector3 wb = chunkOrigin + b;
+                Vector3 wc = chunkOrigin + c;
+                if (field.IsBehindMouth(wa) && field.IsBehindMouth(wb) && field.IsBehindMouth(wc))
+                    continue;
+
                 scratch.triangles.Add(i0);
                 scratch.triangles.Add(i1);
                 scratch.triangles.Add(i2);

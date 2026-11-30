@@ -62,8 +62,8 @@ namespace CaveSystem
                 return nodes;
 
             var rng = new System.Random(profile.seed);
-            float yaw = (float)(rng.NextDouble() * 360.0);
-            BuildPath(profile, rng, nodes, segments, Vector3.zero, yaw, 0f, profile.caveLength, depth: 0, attachIndex: -1, placeChambers: true);
+            // Der Eingang zeigt lokal nach +Z. Der Generator wird so gedreht, dass +Z aus dem Raum führt.
+            BuildPath(profile, rng, nodes, segments, Vector3.zero, 0f, 0f, profile.caveLength, depth: 0, attachIndex: -1, placeChambers: true);
             return nodes;
         }
 
@@ -97,14 +97,26 @@ namespace CaveSystem
             for (int step = 0; step < count; step++)
             {
                 bool placeAnchor = attachIndex < 0 && step == 0;
+                bool straightLead = attachIndex < 0 && depth == 0 && step > 0 && step <= 3;
                 if (!placeAnchor)
                 {
-                    Advance(profile, rng, ref yaw, ref pitch, ref yawVelocity, ref pitchVelocity, ref position, spacing);
+                    if (straightLead)
+                    {
+                        pitch = 0f;
+                        yawVelocity = 0f;
+                        pitchVelocity = 0f;
+                        position += Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * spacing;
+                    }
+                    else
+                    {
+                        Advance(profile, rng, ref yaw, ref pitch, ref yawVelocity, ref pitchVelocity, ref position, spacing);
+                    }
+
                     radius = WalkRadius(profile, rng, radius);
                 }
 
                 int ordinal = attachIndex >= 0 ? step + 1 : step;
-                float boost = ChamberBoost(profile, ordinal, count, chamberCenters);
+                float boost = straightLead || ordinal < 4 ? 1f : ChamberBoost(profile, ordinal, count, chamberCenters);
                 float nodeRadius = Mathf.Clamp(radius * boost, profile.tunnelRadiusMin, profile.tunnelRadiusMax * profile.chamberRadiusMultiplier);
                 bool isChamber = boost > 1f + (profile.chamberRadiusMultiplier - 1f) * 0.72f;
 
