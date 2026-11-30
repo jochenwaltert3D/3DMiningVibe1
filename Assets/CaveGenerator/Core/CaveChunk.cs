@@ -140,7 +140,8 @@ namespace CaveSystem
             var collider = go.AddComponent<MeshCollider>();
             collider.enabled = true;
             collider.convex = false;
-            collider.cookingOptions = MeshColliderCookingOptions.CookForFasterSimulation | MeshColliderCookingOptions.EnableMeshCleaning | MeshColliderCookingOptions.WeldColocatedVertices;
+            // Mesh-Cleaning und Weld reißen an Chunk-Nähten und dünnen Felsdreiecken Löcher in den Collider.
+            collider.cookingOptions = MeshColliderCookingOptions.CookForFasterSimulation;
             collider.sharedMesh = null;
             collider.sharedMesh = mesh;
 

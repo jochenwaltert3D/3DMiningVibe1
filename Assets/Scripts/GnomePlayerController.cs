@@ -51,6 +51,8 @@ namespace ThreeDMiningVibe1
 
         private CharacterController _characterController;
         private float _verticalVelocity;
+        private bool _hasSafeGround;
+        private Vector3 _safeGroundPosition;
         private float _planarSpeed;
         private Vector3 _planarVelocity;
         private float _stepPhase;
@@ -550,6 +552,74 @@ namespace ThreeDMiningVibe1
             }
         }
 
+        private bool ProbeSupport(out RaycastHit support)
+        {
+            support = default;
+            Bounds capsule = _characterController.bounds;
+            Vector3 origin = new Vector3(capsule.center.x, capsule.min.y + 0.2f, capsule.center.z);
+            float distance = _characterController.stepOffset + _characterController.skinWidth + 0.4f;
+            int count = Physics.RaycastNonAlloc(
+                origin,
+                Vector3.down,
+                GroundHits,
+                distance,
+                Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore);
+
+            float bestDistance = float.PositiveInfinity;
+            bool found = false;
+            for (int i = 0; i < count; i++)
+            {
+                Collider body = GroundHits[i].collider;
+                if (body == null || body.transform == transform || body.transform.IsChildOf(transform))
+                {
+                    continue;
+                }
+
+                if (GroundHits[i].normal.y < 0.2f || GroundHits[i].distance >= bestDistance)
+                {
+                    continue;
+                }
+
+                bestDistance = GroundHits[i].distance;
+                support = GroundHits[i];
+                found = true;
+            }
+
+            if (found)
+            {
+                _safeGroundPosition = transform.position;
+                _hasSafeGround = true;
+            }
+
+            return found;
+        }
+
+        private void RecoverIfFallenThrough(Vector3 before, bool wasSupported)
+        {
+            if (ProbeSupport(out _))
+            {
+                return;
+            }
+
+            if (!_hasSafeGround || _verticalVelocity > 1f)
+            {
+                return;
+            }
+
+            float drop = _safeGroundPosition.y - transform.position.y;
+            if (drop < 1.15f && (wasSupported || before.y - transform.position.y < 0.8f))
+            {
+                return;
+            }
+
+            _characterController.enabled = false;
+            transform.position = _safeGroundPosition;
+            _characterController.enabled = true;
+            _verticalVelocity = -2f;
+            _planarVelocity = Vector3.zero;
+        }
+
         private void ApplyMovement(Vector3 planarVelocity)
         {
             if (_characterController == null)
@@ -559,15 +629,22 @@ namespace ThreeDMiningVibe1
 
             if (_characterController != null)
             {
-                if (_characterController.isGrounded && _verticalVelocity < 0f)
+                bool supported = _characterController.isGrounded || ProbeSupport(out _);
+                if (supported && _verticalVelocity < 0f)
                 {
                     _verticalVelocity = -2f;
                 }
 
-                _verticalVelocity += gravity * Time.deltaTime;
+                if (!supported)
+                {
+                    _verticalVelocity += gravity * Time.deltaTime;
+                }
+
                 Vector3 velocity = planarVelocity;
                 velocity.y = _verticalVelocity;
+                Vector3 before = transform.position;
                 _characterController.Move(velocity * Time.deltaTime);
+                RecoverIfFallenThrough(before, supported);
             }
             else
             {

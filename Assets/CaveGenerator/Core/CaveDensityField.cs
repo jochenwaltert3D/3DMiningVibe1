@@ -37,6 +37,36 @@ namespace CaveSystem
             return t * t * (3f - 2f * t);
         }
 
+        /// <summary>
+        /// Wert-Noise mit harten Schultern. Liefert geschichtete, kantige Felsbänke statt einer weichen Kissenform.
+        /// </summary>
+        public static float Faceted(Vector3 p, int seed)
+        {
+            int x0 = Mathf.FloorToInt(p.x);
+            int y0 = Mathf.FloorToInt(p.y);
+            int z0 = Mathf.FloorToInt(p.z);
+            float tx = Shoulder(p.x - x0);
+            float ty = Shoulder(p.y - y0);
+            float tz = Shoulder(p.z - z0);
+
+            float x00 = Mathf.Lerp(Hash(x0, y0, z0, seed), Hash(x0 + 1, y0, z0, seed), tx);
+            float x10 = Mathf.Lerp(Hash(x0, y0 + 1, z0, seed), Hash(x0 + 1, y0 + 1, z0, seed), tx);
+            float x01 = Mathf.Lerp(Hash(x0, y0, z0 + 1, seed), Hash(x0 + 1, y0, z0 + 1, seed), tx);
+            float x11 = Mathf.Lerp(Hash(x0, y0 + 1, z0 + 1, seed), Hash(x0 + 1, y0 + 1, z0 + 1, seed), tx);
+            float y0v = Mathf.Lerp(x00, x10, ty);
+            float y1v = Mathf.Lerp(x01, x11, ty);
+            return Mathf.Lerp(y0v, y1v, tz);
+        }
+
+        static float Shoulder(float t)
+        {
+            if (t < 0.18f)
+                return 0f;
+            if (t > 0.82f)
+                return 1f;
+            return (t - 0.18f) / 0.64f;
+        }
+
         static float Hash(int x, int y, int z, int seed)
         {
             unchecked
@@ -63,6 +93,8 @@ namespace CaveSystem
             public float abLenSq;
             public float radiusA;
             public float radiusB;
+            public bool chamberA;
+            public bool chamberB;
             public float reachSq;
             public Bounds bounds;
         }
@@ -77,7 +109,7 @@ namespace CaveSystem
         {
             _profile = profile ?? throw new ArgumentNullException(nameof(profile));
             _seed = profile.seed;
-            _noiseLimit = Mathf.Max(0.05f, profile.tunnelRadiusMin * 0.42f);
+            _noiseLimit = Mathf.Max(0.06f, profile.tunnelRadiusMin * 0.18f);
 
             int count = segments != null ? segments.Count : 0;
             var built = new List<Segment>(count);
@@ -104,6 +136,8 @@ namespace CaveSystem
                     abLenSq = ab.sqrMagnitude,
                     radiusA = na.radius,
                     radiusB = nb.radius,
+                    chamberA = na.isChamber,
+                    chamberB = nb.isChamber,
                     reachSq = reach * reach,
                     bounds = bounds
                 });
@@ -139,6 +173,7 @@ namespace CaveSystem
                 return 8f;
 
             float best = float.MaxValue;
+            float second = float.MaxValue;
             float bestRadius = _profile.tunnelRadiusMin;
             float bestY = 0f;
 
@@ -152,33 +187,72 @@ namespace CaveSystem
                 float t = seg.abLenSq > 0.000001f ? Mathf.Clamp01(Vector3.Dot(p - seg.a, seg.ab) / seg.abLenSq) : 0f;
                 Vector3 closest = seg.a + seg.ab * t;
                 float radius = Mathf.Lerp(seg.radiusA, seg.radiusB, t);
+                float chamber = 0f;
+                if (seg.chamberA)
+                    chamber = Mathf.Max(chamber, 1f - t);
+                if (seg.chamberB)
+                    chamber = Mathf.Max(chamber, t);
+
                 Vector3 offset = p - closest;
                 float horizontal = Mathf.Sqrt(offset.x * offset.x + offset.z * offset.z);
                 float y = offset.y;
+                // Stollen: breiter als hoch, lange Kappen statt Kugeln. Kammern nur seitlich aufgeweitet.
+                float widthMul = Mathf.Lerp(1.18f, 1.52f, chamber);
+                float crownMul = Mathf.Lerp(0.9f, 1.08f, chamber);
                 float depth = Mathf.Clamp01((-y) / Mathf.Max(radius, 0.001f));
-                float scale = Mathf.Lerp(1f, _profile.floorFlatten, depth * depth);
-                float warped = Mathf.Sqrt(horizontal * horizontal + (y * scale) * (y * scale)) - radius;
+                float floorScale = y < 0f ? Mathf.Lerp(1f, _profile.floorFlatten, depth * depth) : 1f;
+                float hx = horizontal / widthMul;
+                float hy = y >= 0f ? y / crownMul : y * floorScale;
+                float warped = Mathf.Sqrt(hx * hx + hy * hy) - radius;
                 if (warped < best)
                 {
+                    second = best;
                     best = warped;
                     bestRadius = radius;
                     bestY = y;
+                }
+                else if (warped < second)
+                {
+                    second = warped;
                 }
             }
 
             if (best == float.MaxValue)
                 return 8f;
 
+            // Dünne Scheidewände zwischen zwei Stollen auf mindestens ~0.7 m Fels aufdicken.
+            if (best > 0f && second < 0.85f)
+            {
+                float thickness = best + second;
+                if (thickness < 0.7f)
+                    best += (0.7f - thickness) * 0.5f;
+            }
+
             float floorBand = Mathf.Clamp01((-bestY) / Mathf.Max(bestRadius, 0.001f));
             float macro = CaveNoise.Signed(p * _profile.macroFrequency, _seed + 11) * _profile.macroAmplitude;
-            float meso = CaveNoise.Signed(p * _profile.mesoFrequency, _seed + 101) * _profile.mesoAmplitude;
-            meso += CaveNoise.Signed(p * (_profile.mesoFrequency * 2.07f), _seed + 131) * _profile.mesoAmplitude * 0.45f;
-            float micro = CaveNoise.Signed(p * _profile.microFrequency, _seed + 503) * _profile.microAmplitude;
-            float floor = CaveNoise.Signed(p * (_profile.microFrequency * 0.55f) + new Vector3(19.2f, 3.7f, 8.1f), _seed + 17);
+            float strata = Strata(p) * _profile.mesoAmplitude;
+            float chip = 1f - Mathf.Abs(CaveNoise.Faceted(p * (_profile.microFrequency * 1.7f), _seed + 515) * 2f - 1f);
+            chip = (chip - 0.5f) * _profile.microAmplitude * 2.4f;
+            float floor = CaveNoise.Signed(new Vector3(p.x, p.y * 0.35f, p.z) * (_profile.microFrequency * 0.45f), _seed + 17);
             floor *= _profile.floorRoughness * floorBand;
 
-            float noise = Mathf.Clamp(macro + meso + micro + floor, -_noiseLimit, _noiseLimit);
+            float noise = Mathf.Clamp(macro + strata + chip + floor, -_noiseLimit, _noiseLimit);
             return best + noise;
+        }
+
+        /// <summary>
+        /// Horizontale Felsbänke mit versetzten Störungen. Die Höhe wird quantisiert, damit Terrassenkanten entstehen.
+        /// </summary>
+        float Strata(Vector3 p)
+        {
+            const float bed = 0.62f;
+            float layer = Mathf.Floor(p.y / bed);
+            float fault = CaveNoise.Faceted(new Vector3(p.x * 0.16f, 0f, p.z * 0.16f), _seed + 44);
+            float shifted = layer + Mathf.Round((fault * 2f - 1f) * 1f);
+            float band = CaveNoise.Faceted(new Vector3(p.x * 0.38f, shifted * 0.17f, p.z * 0.38f), _seed + 808) * 2f - 1f;
+            float frac = p.y / bed - layer;
+            float lip = (frac < 0.14f || frac > 0.88f) ? 0.35f : 0f;
+            return band * (1f + lip);
         }
 
         public Vector3 Gradient(Vector3 p, float epsilon)

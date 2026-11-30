@@ -13,26 +13,26 @@ MonoBehaviour:
   m_Name: DefaultCaveProfile
   m_EditorClassIdentifier: Assembly-CSharp::CaveSystem.CaveProfile
   seed: 14621
-  caveLength: 150
-  chamberCount: 4
-  branchProbability: 0.22
-  tunnelRadiusMin: 13
-  tunnelRadiusMax: 15.5
-  chamberRadiusMultiplier: 1.65
-  nodeSpacing: 8
+  caveLength: 72
+  chamberCount: 3
+  branchProbability: 0.16
+  tunnelRadiusMin: 1.85
+  tunnelRadiusMax: 2.25
+  chamberRadiusMultiplier: 1.48
+  nodeSpacing: 5.5
   maxBranchDepth: 1
-  branchLengthFactor: 0.42
-  voxelSize: 1
-  chunkSize: 32
-  macroCurvature: 0.42
-  macroFrequency: 0.02
-  macroAmplitude: 0.55
-  mesoFrequency: 0.09
-  mesoAmplitude: 0.22
-  microFrequency: 0.45
-  microAmplitude: 0.04
-  floorFlatten: 1.55
-  floorRoughness: 0.18
+  branchLengthFactor: 0.38
+  voxelSize: 0.45
+  chunkSize: 16
+  macroCurvature: 0.28
+  macroFrequency: 0.045
+  macroAmplitude: 0.18
+  mesoFrequency: 0.22
+  mesoAmplitude: 0.14
+  microFrequency: 0.85
+  microAmplitude: 0.045
+  floorFlatten: 3.05
+  floorRoughness: 0.07
   caveMaterial: {fileID: 2100000, guid: c8dca6a7c9e75cc4ba2b80ba5648ee58, type: 2}
   scatterPrefabs: []
   scatterAttemptsPerChunk: 40

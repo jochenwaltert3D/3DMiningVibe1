@@ -165,7 +165,7 @@ namespace CaveSystem
                 return 1f;
 
             float best = 0f;
-            float reach = Mathf.Max(2f, nodeCount * 0.045f);
+            float reach = 1.4f;
             for (int i = 0; i < centers.Length; i++)
             {
                 float t = Mathf.Clamp01(1f - Mathf.Abs(ordinal - centers[i]) / reach);
@@ -187,11 +187,11 @@ namespace CaveSystem
             ref Vector3 position,
             float spacing)
         {
-            float bend = Mathf.Lerp(6f, 32f, Mathf.Clamp01(profile.macroCurvature));
-            yawVelocity = yawVelocity * 0.84f + Signed(rng) * bend;
-            pitchVelocity = pitchVelocity * 0.78f + Signed(rng) * bend * 0.28f - pitch * 0.12f;
-            yaw += yawVelocity * 0.32f;
-            pitch = Mathf.Clamp(pitch + pitchVelocity * 0.22f, -14f, 16f);
+            float bend = Mathf.Lerp(4f, 22f, Mathf.Clamp01(profile.macroCurvature));
+            yawVelocity = yawVelocity * 0.93f + Signed(rng) * bend * 0.55f;
+            pitchVelocity = pitchVelocity * 0.9f + Signed(rng) * bend * 0.1f - pitch * 0.2f;
+            yaw += yawVelocity * 0.18f;
+            pitch = Mathf.Clamp(pitch + pitchVelocity * 0.14f, -7f, 8f);
 
             Vector3 direction = Quaternion.Euler(pitch, yaw, 0f) * Vector3.forward;
             position += direction * spacing;
@@ -224,7 +224,7 @@ namespace CaveSystem
 
             float parentYaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
             float side = rng.NextDouble() < 0.5 ? -1f : 1f;
-            float yaw = parentYaw + side * Mathf.Lerp(48f, 105f, (float)rng.NextDouble());
+            float yaw = parentYaw + side * Mathf.Lerp(70f, 110f, (float)rng.NextDouble());
             float pitch = Mathf.Clamp(Signed(rng) * 8f, -10f, 10f);
             float length = Mathf.Max(profile.nodeSpacing * 4f, parentLength * profile.branchLengthFactor);
 
