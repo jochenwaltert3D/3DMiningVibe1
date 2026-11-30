@@ -52,13 +52,13 @@ namespace CaveSystem
 
         [Min(8f)]
         [Tooltip("Länge des Hauptpfads in Metern.")]
-        public float caveLength = 72f;
+        public float caveLength = 18f;
 
         [Min(0)]
-        public int chamberCount = 3;
+        public int chamberCount = 0;
 
         [Range(0f, 1f)]
-        public float branchProbability = 0.16f;
+        public float branchProbability = 0f;
 
         [Min(0.5f)]
         public float tunnelRadiusMin = 1.85f;
@@ -72,7 +72,7 @@ namespace CaveSystem
 
         [Min(1f)]
         [Tooltip("Abstand der Spline-Knoten. Kleiner ergibt engere Kurven, größer längere Segmente.")]
-        public float nodeSpacing = 5.5f;
+        public float nodeSpacing = 4.5f;
 
         [Range(0, 2)]
         public int maxBranchDepth = 1;

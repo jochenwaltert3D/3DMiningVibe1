@@ -97,7 +97,7 @@ namespace CaveSystem
             for (int step = 0; step < count; step++)
             {
                 bool placeAnchor = attachIndex < 0 && step == 0;
-                bool straightLead = attachIndex < 0 && depth == 0 && step > 0 && step <= 3;
+                bool straightLead = attachIndex < 0 && depth == 0 && step > 0 && step <= 6;
                 if (!placeAnchor)
                 {
                     if (straightLead)

@@ -103,6 +103,9 @@ namespace CaveSystem
         readonly Segment[] _segments;
         readonly int _seed;
         readonly float _noiseLimit;
+        readonly Vector3 _endAnchor;
+        readonly Vector3 _endForward;
+        readonly float _endRadius;
         List<int> _filter;
 
         public CaveDensityField(CaveProfile profile, IReadOnlyList<CaveNode> nodes, IReadOnlyList<CaveSegment> segments)
@@ -144,6 +147,26 @@ namespace CaveSystem
             }
 
             _segments = built.ToArray();
+            _endAnchor = _segments.Length > 0 ? _segments[0].b : Vector3.zero;
+            _endForward = _segments.Length > 0 && _segments[0].abLenSq > 0.0001f ? _segments[0].ab.normalized : Vector3.forward;
+            _endRadius = _segments.Length > 0 ? _segments[0].radiusB : 1.8f;
+            if (_segments.Length > 0)
+            {
+                Vector3 mouth = _segments[0].a;
+                Vector3 mouthForward = _endForward;
+                float farthest = Vector3.Dot(_endAnchor - mouth, mouthForward);
+                for (int i = 1; i < _segments.Length; i++)
+                {
+                    float along = Vector3.Dot(_segments[i].b - mouth, mouthForward);
+                    if (along <= farthest)
+                        continue;
+                    farthest = along;
+                    _endAnchor = _segments[i].b;
+                    _endRadius = _segments[i].radiusB;
+                    if (_segments[i].abLenSq > 0.0001f)
+                        _endForward = _segments[i].ab.normalized;
+                }
+            }
         }
 
         public int SegmentCount => _segments.Length;
@@ -248,6 +271,18 @@ namespace CaveSystem
                     bool insideMouth = horizontal < openingWidth && side.y > floorY - 0.02f && side.y < ceilingY;
                     // Hinter der Mündung bleibt die Röhre offen, daneben liegt dichter Fels für den Rahmen.
                     return insideMouth ? -1.5f : Mathf.Max(best, 1.25f);
+                }
+
+                Vector3 endRel = p - _endAnchor;
+                float endAlong = Vector3.Dot(endRel, _endForward);
+                if (endAlong > -0.85f)
+                {
+                    Vector3 endSide = endRel - _endForward * endAlong;
+                    float endHorizontal = Mathf.Sqrt(endSide.x * endSide.x + endSide.z * endSide.z);
+                    float endFloor = -FloorDrop(_endRadius) - 0.45f;
+                    float endCeiling = _endRadius * 1.15f;
+                    if (endHorizontal < _endRadius * 1.45f && endSide.y > endFloor && endSide.y < endCeiling)
+                        return 2.4f;
                 }
             }
 

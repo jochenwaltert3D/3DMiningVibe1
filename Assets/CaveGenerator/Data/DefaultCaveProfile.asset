@@ -13,13 +13,13 @@ MonoBehaviour:
   m_Name: DefaultCaveProfile
   m_EditorClassIdentifier: Assembly-CSharp::CaveSystem.CaveProfile
   seed: 14621
-  caveLength: 72
-  chamberCount: 3
-  branchProbability: 0.16
+  caveLength: 18
+  chamberCount: 0
+  branchProbability: 0
   tunnelRadiusMin: 1.85
   tunnelRadiusMax: 2.25
   chamberRadiusMultiplier: 1.48
-  nodeSpacing: 5.5
+  nodeSpacing: 4.5
   maxBranchDepth: 1
   branchLengthFactor: 0.38
   voxelSize: 0.45
