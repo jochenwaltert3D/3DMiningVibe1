@@ -25,6 +25,13 @@ namespace CaveSystem
 
         public LayerMask scatterMask = ~0;
 
+        [Tooltip("Nach Generate Cave wird dieser Transform auf den Boden am ersten Höhlenknoten gesetzt.")]
+        public Transform playerTransform;
+
+        [Tooltip("Abstand der Füße über dem getroffenen Boden.")]
+        [Min(0f)]
+        public float playerSpawnClearance = 0.08f;
+
         public List<CaveNode> nodes = new List<CaveNode>();
         public List<CaveSegment> segments = new List<CaveSegment>();
 
@@ -86,6 +93,12 @@ namespace CaveSystem
                 {
                     Report("Platziere Set-Dressing", 0.9f);
                     CaveDetailScatterer.Scatter(this);
+                }
+
+                if (built > 0 && playerTransform != null)
+                {
+                    Report("Setze Spieler an den Höhleneingang", 0.96f);
+                    PlacePlayerAtCaveStart(playerTransform);
                 }
 
                 Report("Fertig", 1f);
@@ -165,6 +178,72 @@ namespace CaveSystem
                 for (int c = 0; c < children.Count; c++)
                     DestroyGenerated(children[c]);
             }
+        }
+
+        /// <summary>
+        /// Setzt den Spieler auf den Höhlenboden unter dem ersten Knoten.
+        /// Ein CharacterController wird für die Positionsänderung kurz ausgeschaltet.
+        /// </summary>
+        public bool PlacePlayerAtCaveStart(Transform player)
+        {
+            if (player == null)
+                player = playerTransform;
+            if (player == null)
+            {
+                Debug.LogWarning("Cave Generator: Kein Spieler zum Platzieren zugewiesen.", this);
+                return false;
+            }
+
+            if (nodes == null || nodes.Count == 0)
+            {
+                Debug.LogWarning("Cave Generator: Keine Höhlenknoten. Zuerst die Höhle erzeugen.", this);
+                return false;
+            }
+
+            Physics.SyncTransforms();
+
+            CaveNode entrance = nodes[0];
+            Vector3 origin = transform.TransformPoint(entrance.position);
+            float castDistance = Mathf.Max(6f, entrance.radius * 3f);
+            Vector3 rayStart = origin + Vector3.up * Mathf.Min(1.5f, entrance.radius * 0.35f);
+
+            Vector3 floor = origin;
+            bool hitFloor = false;
+            RaycastHit[] hits = Physics.RaycastAll(rayStart, Vector3.down, castDistance, scatterMask, QueryTriggerInteraction.Ignore);
+            float bestDistance = float.MaxValue;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                if (hits[i].collider == null || hits[i].collider.GetComponentInParent<CaveChunk>() == null)
+                    continue;
+                if (hits[i].distance < bestDistance)
+                {
+                    bestDistance = hits[i].distance;
+                    floor = hits[i].point;
+                    hitFloor = true;
+                }
+            }
+
+            if (!hitFloor)
+            {
+                float flatten = profile != null ? Mathf.Max(1f, profile.floorFlatten) : 2.4f;
+                floor = origin + Vector3.down * (entrance.radius / flatten);
+                Debug.LogWarning("Cave Generator: Kein Boden-Raycast. Spieler wird unter dem ersten Knoten geschätzt platziert.", this);
+            }
+
+            CharacterController body = player.GetComponent<CharacterController>();
+            bool reactivate = body != null && body.enabled;
+            if (body != null)
+                body.enabled = false;
+
+            float clearance = playerSpawnClearance;
+            if (body != null)
+                clearance += body.skinWidth;
+            player.position = floor + Vector3.up * clearance;
+
+            if (body != null && reactivate)
+                body.enabled = true;
+
+            return true;
         }
 
         public Material ResolveMaterial()

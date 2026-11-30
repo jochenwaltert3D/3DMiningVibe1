@@ -138,7 +138,10 @@ namespace CaveSystem
             renderer.shadowCastingMode = ShadowCastingMode.On;
 
             var collider = go.AddComponent<MeshCollider>();
+            collider.enabled = true;
             collider.convex = false;
+            collider.cookingOptions = MeshColliderCookingOptions.CookForFasterSimulation | MeshColliderCookingOptions.EnableMeshCleaning | MeshColliderCookingOptions.WeldColocatedVertices;
+            collider.sharedMesh = null;
             collider.sharedMesh = mesh;
 
             var dressing = new GameObject("Dressing");
