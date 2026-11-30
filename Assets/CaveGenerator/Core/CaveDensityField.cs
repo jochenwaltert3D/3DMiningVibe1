@@ -83,7 +83,7 @@ namespace CaveSystem
     /// Signed-Distance zur Knoten-Polylinie, verformt durch Bodenabflachung und mehrstufiges 3D-Noise.
     /// Negativ = Höhlenluft, positiv = Fels, 0 = Oberfläche.
     /// </summary>
-    public sealed class CaveDensityField
+    public sealed class CaveDensityField : IDensitySource
     {
         struct Segment
         {
@@ -107,6 +107,7 @@ namespace CaveSystem
         readonly Vector3 _endForward;
         readonly float _endRadius;
         List<int> _filter;
+        readonly List<Vector4> _digs = new List<Vector4>();
 
         public CaveDensityField(CaveProfile profile, IReadOnlyList<CaveNode> nodes, IReadOnlyList<CaveSegment> segments)
         {
@@ -191,6 +192,16 @@ namespace CaveSystem
             _filter = filter;
         }
 
+        public void SetDigs(IList<Vector4> digs)
+        {
+            _digs.Clear();
+            if (digs == null)
+                return;
+
+            for (int i = 0; i < digs.Count; i++)
+                _digs.Add(digs[i]);
+        }
+
         public void CollectSegments(Bounds area, List<int> into)
         {
             into.Clear();
@@ -202,6 +213,20 @@ namespace CaveSystem
         }
 
         public float Sample(Vector3 p)
+        {
+            float density = SampleUndug(p);
+            for (int i = 0; i < _digs.Count; i++)
+            {
+                Vector4 dig = _digs[i];
+                float carved = (p - new Vector3(dig.x, dig.y, dig.z)).magnitude - dig.w;
+                if (carved < density)
+                    density = carved;
+            }
+
+            return density;
+        }
+
+        float SampleUndug(Vector3 p)
         {
             int count = _filter != null ? _filter.Count : _segments.Length;
             if (count == 0)
@@ -261,16 +286,21 @@ namespace CaveSystem
                 Vector3 forward = mouth.ab.normalized;
                 Vector3 rel = p - mouth.a;
                 float along = Vector3.Dot(rel, forward);
-                if (along < 0.08f)
+                if (along < 5.4f)
                 {
                     Vector3 side = rel - forward * along;
                     float horizontal = Mathf.Sqrt(side.x * side.x + side.z * side.z);
                     float openingWidth = mouth.radiusA * 1.12f;
                     float floorY = -FloorDrop(mouth.radiusA);
-                    float ceilingY = mouth.radiusA * 0.84f;
-                    bool insideMouth = horizontal < openingWidth && side.y > floorY - 0.02f && side.y < ceilingY;
-                    // Hinter der Mündung bleibt die Röhre offen, daneben liegt dichter Fels für den Rahmen.
-                    return insideMouth ? -1.5f : Mathf.Max(best, 1.25f);
+                    float naturalCrown = mouth.radiusA * 0.9f;
+                    // Die ersten Meter hinter der Tür bleiben so hoch wie der Türdurchgang, danach läuft die Kappe auf die normale Firsthöhe aus.
+                    float fade = along <= 3.4f ? 1f : Mathf.Clamp01((5.4f - along) / 2f);
+                    float ceilingY = Mathf.Lerp(naturalCrown, Mathf.Max(naturalCrown, 2.7f), fade);
+                    bool insideOpening = horizontal < openingWidth && side.y > floorY - 0.02f && side.y < ceilingY;
+                    if (along < 0.2f)
+                        return insideOpening ? -1.5f : Mathf.Max(best, 1.25f);
+                    if (insideOpening && side.y > naturalCrown - 0.08f)
+                        return -1.2f;
                 }
 
                 Vector3 endRel = p - _endAnchor;

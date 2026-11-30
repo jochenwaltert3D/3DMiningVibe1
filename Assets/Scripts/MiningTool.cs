@@ -5,14 +5,23 @@ using UnityEngine.InputSystem;
 #endif
 using UnityEngine.UI;
 using ThreeDMiningVibe1;
+using CaveSystem;
 
 public class MiningTool : MonoBehaviour
 {
     [Tooltip("Länge des Mausstrahls von der Kamera bis zum Block.")]
     public float aimRayDistance = 40f;
 
-    [Tooltip("Abbau nur, wenn der aktive Zwerg höchstens so weit vom getroffenen Block entfernt ist.")]
-    public float miningRange = 3f;
+    [Tooltip("Abbau nur, wenn der aktive Zwerg höchstens so weit vom Treffer entfernt ist.")]
+    public float miningRange = 3.2f;
+
+    [Tooltip("Steinbrocken. Leer erzeugt zur Laufzeit einfache Brocken.")]
+    public GameObject stoneChunkPrefab;
+
+    public int chunksPerHit = 4;
+
+    [Tooltip("Radius der herausgebrochenen Kugel in Abschlusswand, Seitenwand und Höhlen-Chunks.")]
+    public float carveRadius = 1.2f;
 
     public LayerMask blockLayerMask = ~0;
     public bool faceGnomeTowardBlock = true;
@@ -30,39 +39,81 @@ public class MiningTool : MonoBehaviour
 
     void Update()
     {
-        if (!TryReadPrimaryClick(out Vector2 screenPosition))
+        bool clicked = TryReadPrimaryClick(out Vector2 screenPosition);
+        bool keyed = WasStrikeKeyPressed();
+        if (!clicked && !keyed)
             return;
 
         Camera cam = GetComponent<Camera>();
         if (cam == null)
             cam = Camera.main;
-        if (cam == null)
-            return;
 
         GnomePlayerController gnome = GnomePlayerController.ActiveTarget;
         if (gnome == null)
             return;
 
-        Ray ray = cam.ScreenPointToRay(screenPosition);
-        if (!TryGetAimedBlock(ray, gnome, out RaycastHit hit, out MineableBlock block))
+        Ray ray = keyed || cam == null
+            ? ForwardRay(gnome)
+            : cam.ScreenPointToRay(screenPosition);
+        if (!TryGetStrikeHit(ray, gnome, out RaycastHit hit))
             return;
 
         if (!IsWithinMiningRange(gnome, hit.collider))
             return;
 
+        MineableBlock block = hit.collider.GetComponentInParent<MineableBlock>();
         if (faceGnomeTowardBlock)
         {
-            Vector3 toBlock = block.transform.position - gnome.transform.position;
-            gnome.FaceWorldDirection(toBlock);
+            Vector3 aim = hit.point - gnome.transform.position;
+            gnome.FaceWorldDirection(aim);
         }
 
-        GnomeAxeSwing swing = gnome.GetComponent<GnomeAxeSwing>();
-        if (swing == null)
+        StrikeAndMine(gnome, hit, block);
+        StopAllCoroutines();
+        StartCoroutine(FlashCrosshair());
+    }
+
+    public bool TryMineBlock(MineableBlock block)
+    {
+        if (block == null)
+            return false;
+
+        GnomePlayerController gnome = GnomePlayerController.ActiveTarget;
+        Collider blockCollider = block.GetComponent<Collider>();
+        if (gnome == null || blockCollider == null || !IsWithinMiningRange(gnome, blockCollider))
+            return false;
+
+        gnome.FaceWorldDirection(block.transform.position - gnome.transform.position);
+        RaycastHit hit = new RaycastHit();
+        Vector3 origin = gnome.transform.position + Vector3.up;
+        Vector3 toBlock = blockCollider.bounds.center - origin;
+        if (Physics.Raycast(origin, toBlock.normalized, out hit, miningRange + 1f, blockLayerMask, QueryTriggerInteraction.Ignore))
+            return StrikeAndMine(gnome, hit, block);
+
+        hit.point = blockCollider.ClosestPoint(origin);
+        hit.normal = (origin - hit.point).normalized;
+        return StrikeAndMine(gnome, hit, block);
+    }
+
+    bool StrikeAndMine(GnomePlayerController gnome, RaycastHit hit, MineableBlock block)
+    {
+        Collider blockCollider = hit.collider != null ? hit.collider : block != null ? block.GetComponent<Collider>() : null;
+        bool overhead = blockCollider != null && gnome.ShouldStrikeOverhead(blockCollider.bounds);
+        if (!gnome.TriggerMineAnimation(overhead))
         {
-            swing = gnome.gameObject.AddComponent<GnomeAxeSwing>();
+            GnomeAxeSwing swing = gnome.GetComponent<GnomeAxeSwing>();
+            if (swing == null)
+                swing = gnome.gameObject.AddComponent<GnomeAxeSwing>();
+
+            swing.Play();
         }
 
-        swing.Play();
+        PlayPickaxeSwing(gnome);
+        SpawnStoneChunks(hit);
+        CarveHole(hit);
+
+        if (block == null)
+            return false;
 
         bool broken = block.Mine();
         if (broken)
@@ -72,15 +123,132 @@ public class MiningTool : MonoBehaviour
             Destroy(block.gameObject);
         }
 
-        StopAllCoroutines();
-        StartCoroutine(FlashCrosshair());
+        return broken;
     }
 
-    bool TryGetAimedBlock(Ray ray, GnomePlayerController gnome, out RaycastHit hit, out MineableBlock block)
+    static Ray ForwardRay(GnomePlayerController gnome)
+    {
+        Vector3 origin = gnome.transform.position + Vector3.up * 1.05f;
+        CharacterController body = gnome.GetComponent<CharacterController>();
+        if (body != null)
+            origin = gnome.transform.TransformPoint(body.center);
+
+        Vector3 direction = gnome.PlanarLookDirection;
+        if (direction.sqrMagnitude < 0.0001f)
+            direction = gnome.transform.forward;
+        return new Ray(origin, direction.normalized);
+    }
+
+    void PlayPickaxeSwing(GnomePlayerController gnome)
+    {
+        Transform[] parts = gnome.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].name != "Pickaxe")
+                continue;
+
+            PickaxeSwing swing = parts[i].GetComponent<PickaxeSwing>();
+            if (swing == null)
+                swing = parts[i].gameObject.AddComponent<PickaxeSwing>();
+            swing.Play();
+            return;
+        }
+    }
+
+    void SpawnStoneChunks(RaycastHit hit)
+    {
+        if (hit.normal.sqrMagnitude < 0.0001f && hit.point == Vector3.zero)
+            return;
+
+        int count = Mathf.Max(1, chunksPerHit);
+        Vector3 origin = hit.point + hit.normal * 0.12f;
+        for (int i = 0; i < count; i++)
+        {
+            Vector3 point = origin + Random.insideUnitSphere * 0.07f;
+            GameObject chunk = stoneChunkPrefab != null
+                ? Instantiate(stoneChunkPrefab, point, Random.rotation)
+                : CreateFallbackChunk(point);
+            chunk.name = "StoneChunk";
+            Rigidbody body = chunk.GetComponent<Rigidbody>();
+            if (body == null)
+                body = chunk.AddComponent<Rigidbody>();
+            body.mass = Random.Range(0.25f, 0.7f);
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            Vector3 impulse = hit.normal * Random.Range(1.2f, 2.4f);
+            impulse += Vector3.down * Random.Range(0.15f, 0.7f);
+            impulse += Random.insideUnitSphere * 0.55f;
+            body.AddForce(impulse, ForceMode.Impulse);
+            body.AddTorque(Random.insideUnitSphere * 1.4f, ForceMode.Impulse);
+            StoneChunk life = chunk.GetComponent<StoneChunk>();
+            if (life == null)
+                life = chunk.AddComponent<StoneChunk>();
+            life.Arm(Random.Range(15f, 28f));
+        }
+    }
+
+    void CarveHole(RaycastHit hit)
+    {
+        if (hit.collider == null || Mathf.Abs(hit.normal.y) > 0.5f)
+            return;
+
+        float radius = Mathf.Clamp(carveRadius, 1f, 1.5f);
+        CaveChunk chunk = hit.collider.GetComponentInParent<CaveChunk>();
+        if (chunk != null)
+        {
+            CaveGenerator generator = chunk.GetComponentInParent<CaveGenerator>();
+            if (generator != null)
+                generator.Carve(hit.point, radius);
+            return;
+        }
+
+        if (hit.collider.GetComponentInParent<MineableBlock>() != null || !CanCarveSolid(hit.collider))
+            return;
+
+        CarveableSolid solid = hit.collider.GetComponent<CarveableSolid>();
+        if (solid == null)
+            solid = hit.collider.gameObject.AddComponent<CarveableSolid>();
+        solid.Carve(hit.point, radius);
+
+        CaveGenerator nearby = chunk != null ? null : FindAnyObjectByType<CaveGenerator>();
+        if (nearby != null)
+            nearby.Carve(hit.point, radius);
+    }
+
+    static bool CanCarveSolid(Collider col)
+    {
+        string name = col.name;
+        if (name.IndexOf("Boden", System.StringComparison.Ordinal) >= 0)
+            return false;
+        if (name.IndexOf("Decke", System.StringComparison.Ordinal) >= 0)
+            return false;
+        if (name.IndexOf("Torbogen", System.StringComparison.Ordinal) >= 0)
+            return false;
+        if (name.IndexOf("Schwelle", System.StringComparison.Ordinal) >= 0)
+            return false;
+        if (name.IndexOf("Rahmen", System.StringComparison.Ordinal) >= 0)
+            return false;
+        if (name.IndexOf("Sturz", System.StringComparison.Ordinal) >= 0)
+            return false;
+        if (name.IndexOf("Tuer", System.StringComparison.Ordinal) >= 0)
+            return false;
+        return true;
+    }
+
+    static GameObject CreateFallbackChunk(Vector3 point)
+    {
+        GameObject chunk = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        float size = Random.Range(0.08f, 0.18f);
+        chunk.transform.position = point;
+        chunk.transform.rotation = Random.rotation;
+        chunk.transform.localScale = new Vector3(size, size * Random.Range(0.55f, 1.05f), size * Random.Range(0.7f, 1.25f));
+        return chunk;
+    }
+
+    bool TryGetStrikeHit(Ray ray, GnomePlayerController gnome, out RaycastHit hit)
     {
         hit = default;
-        block = null;
-        int count = Physics.RaycastNonAlloc(ray, AimHits, aimRayDistance, blockLayerMask, QueryTriggerInteraction.Ignore);
+        float distance = Mathf.Clamp(miningRange, 2.5f, 3.5f);
+        int count = Physics.RaycastNonAlloc(ray, AimHits, distance, blockLayerMask, QueryTriggerInteraction.Ignore);
         float nearest = float.PositiveInfinity;
         bool found = false;
 
@@ -89,17 +257,17 @@ public class MiningTool : MonoBehaviour
             Collider col = AimHits[i].collider;
             if (col == null || IsGnomeCollider(col, gnome) || AimHits[i].distance >= nearest)
                 continue;
+            if (col.GetComponentInParent<StoneChunk>() != null)
+                continue;
+            if (col.GetComponentInParent<CaveDoor>() != null)
+                continue;
 
             nearest = AimHits[i].distance;
             hit = AimHits[i];
             found = true;
         }
 
-        if (!found)
-            return false;
-
-        block = hit.collider.GetComponentInParent<MineableBlock>();
-        return block != null;
+        return found;
     }
 
     static bool IsGnomeCollider(Collider col, GnomePlayerController gnome)
@@ -144,6 +312,20 @@ public class MiningTool : MonoBehaviour
 #else
         return false;
 #endif
+    }
+
+    static bool WasStrikeKeyPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard != null && (keyboard.fKey.wasPressedThisFrame || keyboard.eKey.wasPressedThisFrame))
+            return true;
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(KeyCode.F) || Input.GetKeyDown(KeyCode.E))
+            return true;
+#endif
+        return false;
     }
 
     IEnumerator FlashCrosshair()

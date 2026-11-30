@@ -35,6 +35,9 @@ namespace CaveSystem
         public List<CaveNode> nodes = new List<CaveNode>();
         public List<CaveSegment> segments = new List<CaveSegment>();
 
+        [Tooltip("Abgebaute Kugeln im lokalen Raum: xyz Mitte, w Radius.")]
+        public List<Vector4> excavations = new List<Vector4>();
+
         Material _runtimeMaterial;
 
         void Reset()
@@ -56,6 +59,8 @@ namespace CaveSystem
             try
             {
                 ClearCave();
+                if (excavations != null)
+                    excavations.Clear();
                 Report("Baue Höhlenpfad", 0.02f);
                 if (segments == null)
                     segments = new List<CaveSegment>();
@@ -66,7 +71,7 @@ namespace CaveSystem
                     return;
                 }
 
-                var field = new CaveDensityField(profile, nodes, segments);
+                var field = CreateField();
                 List<Vector3Int> coords = CaveChunk.CollectCoords(profile, nodes, segments);
                 var context = new CaveBuildContext
                 {
@@ -178,6 +183,144 @@ namespace CaveSystem
                 for (int c = 0; c < children.Count; c++)
                     DestroyGenerated(children[c]);
             }
+        }
+
+        /// <summary>
+        /// Baut die Chunk-Meshes aus dem bestehenden Pfad neu, ohne Knoten oder Spieler zu verschieben.
+        /// </summary>
+        public void RebuildCaveMeshes()
+        {
+            if (profile == null || nodes == null || nodes.Count < 2 || segments == null || segments.Count == 0)
+            {
+                Debug.LogError("Cave Generator: Kein Pfad zum Neuaufbau der Meshes.", this);
+                return;
+            }
+
+            try
+            {
+                var doomed = new List<GameObject>();
+                for (int i = 0; i < transform.childCount; i++)
+                {
+                    Transform child = transform.GetChild(i);
+                    if (child.GetComponent<CaveChunk>() != null)
+                        doomed.Add(child.gameObject);
+                }
+
+                for (int i = 0; i < doomed.Count; i++)
+                    DestroyChunkHierarchy(doomed[i]);
+
+                CaveDensityField field = CreateField();
+                List<Vector3Int> coords = CaveChunk.CollectCoords(profile, nodes, segments);
+                var context = new CaveBuildContext
+                {
+                    profile = profile,
+                    field = field,
+                    material = ResolveMaterial(),
+                    scratch = new MarchingCubesMesher.Scratch(),
+                    useAnalyticalNormals = useAnalyticalNormals,
+                    invertNormals = invertNormals
+                };
+
+                int built = 0;
+                for (int i = 0; i < coords.Count; i++)
+                {
+                    if (CaveChunk.Create(context, coords[i], transform) != null)
+                        built++;
+                }
+
+                Debug.Log("Cave Generator: " + built + " Chunks neu aufgebaut.", this);
+            }
+            finally
+            {
+                MarkDirty();
+            }
+        }
+
+        /// <summary>
+        /// Nimmt an der Weltposition eine Kugel aus dem Dichtefeld und baut die betroffenen Chunks neu.
+        /// </summary>
+        public bool Carve(Vector3 worldPoint, float radius)
+        {
+            if (profile == null || nodes == null || nodes.Count < 2 || segments == null || segments.Count == 0)
+                return false;
+
+            radius = Mathf.Clamp(radius, 1f, 1.5f);
+            Vector3 local = transform.InverseTransformPoint(worldPoint);
+            if (excavations == null)
+                excavations = new List<Vector4>();
+
+            bool touches = false;
+            CaveChunk[] existing = GetComponentsInChildren<CaveChunk>();
+            float reach = radius + Mathf.Max(0.4f, profile.voxelSize * 2f);
+            for (int i = 0; i < existing.Length; i++)
+            {
+                if (existing[i] == null)
+                    continue;
+                if (ChunkIntersects(existing[i], local, reach))
+                {
+                    touches = true;
+                    break;
+                }
+            }
+
+            if (!touches)
+                return false;
+
+            excavations.Add(new Vector4(local.x, local.y, local.z, radius));
+            RebuildTouching(local, radius);
+            MarkDirty();
+            return true;
+        }
+
+        CaveDensityField CreateField()
+        {
+            var field = new CaveDensityField(profile, nodes, segments);
+            field.SetDigs(excavations);
+            return field;
+        }
+
+        void RebuildTouching(Vector3 localCenter, float radius)
+        {
+            CaveDensityField field = CreateField();
+            var context = new CaveBuildContext
+            {
+                profile = profile,
+                field = field,
+                material = ResolveMaterial(),
+                scratch = new MarchingCubesMesher.Scratch(),
+                useAnalyticalNormals = useAnalyticalNormals,
+                invertNormals = invertNormals
+            };
+
+            CaveChunk[] existing = GetComponentsInChildren<CaveChunk>();
+            var doomed = new List<GameObject>();
+            var coords = new List<Vector3Int>();
+            float reach = radius + profile.voxelSize * 3f;
+            for (int i = 0; i < existing.Length; i++)
+            {
+                CaveChunk chunk = existing[i];
+                if (chunk == null || !ChunkIntersects(chunk, localCenter, reach))
+                    continue;
+                coords.Add(chunk.coordinate);
+                doomed.Add(chunk.gameObject);
+            }
+
+            for (int i = 0; i < doomed.Count; i++)
+                DestroyChunkHierarchy(doomed[i]);
+
+            for (int i = 0; i < coords.Count; i++)
+                CaveChunk.Create(context, coords[i], transform);
+        }
+
+        static bool ChunkIntersects(CaveChunk chunk, Vector3 localCenter, float radius)
+        {
+            Vector3 center = chunk.transform.localPosition + chunk.localBounds.center;
+            Vector3 extents = chunk.localBounds.extents;
+            Vector3 closest = localCenter;
+            closest.x = Mathf.Clamp(closest.x, center.x - extents.x, center.x + extents.x);
+            closest.y = Mathf.Clamp(closest.y, center.y - extents.y, center.y + extents.y);
+            closest.z = Mathf.Clamp(closest.z, center.z - extents.z, center.z + extents.z);
+            return (closest - localCenter).sqrMagnitude <= radius * radius;
         }
 
         /// <summary>

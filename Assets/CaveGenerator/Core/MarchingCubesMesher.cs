@@ -5,6 +5,13 @@ using UnityEngine.Rendering;
 
 namespace CaveSystem
 {
+    public interface IDensitySource
+    {
+        float Sample(Vector3 world);
+        Vector3 Gradient(Vector3 world, float epsilon);
+        bool IsBehindMouth(Vector3 world);
+    }
+
     /// <summary>
     /// Marching Cubes nach Paul Bourke.
     /// Eckpunkt-Bits sind gesetzt, wenn die Dichte unter dem Iso-Wert liegt (Höhlenluft).
@@ -55,7 +62,7 @@ namespace CaveSystem
         }
 
         public static Mesh Build(
-            CaveDensityField field,
+            IDensitySource field,
             Vector3 chunkOrigin,
             int cells,
             float cellSize,
@@ -119,7 +126,7 @@ namespace CaveSystem
         }
 
         static void PolygoniseCell(
-            CaveDensityField field,
+            IDensitySource field,
             Vector3 chunkOrigin,
             int sampleCount,
             int x,
@@ -191,7 +198,7 @@ namespace CaveSystem
         }
 
         static int VertexForEdge(
-            CaveDensityField field,
+            IDensitySource field,
             Vector3 chunkOrigin,
             int edge,
             float epsilon,
