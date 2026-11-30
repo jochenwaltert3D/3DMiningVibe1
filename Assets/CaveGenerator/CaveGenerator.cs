@@ -253,7 +253,7 @@ namespace CaveSystem
             if (profile == null || nodes == null || nodes.Count < 2 || segments == null || segments.Count == 0)
                 return false;
 
-            radius = Mathf.Clamp(radius, 1.2f, 1.8f);
+            radius = Mathf.Clamp(radius, 0.35f, 0.7f);
             Vector3 center = worldPoint;
             if (intoWall.sqrMagnitude > 0.0001f)
                 center += intoWall.normalized * (radius * 0.55f);

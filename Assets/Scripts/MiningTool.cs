@@ -13,15 +13,15 @@ public class MiningTool : MonoBehaviour
     public float aimRayDistance = 40f;
 
     [Tooltip("Abbau nur, wenn der aktive Zwerg höchstens so weit vom Treffer entfernt ist.")]
-    public float miningRange = 3.2f;
+    public float miningRange = 4.16f;
 
     [Tooltip("Steinbrocken. Leer erzeugt zur Laufzeit einfache Brocken.")]
     public GameObject stoneChunkPrefab;
 
-    public int chunksPerHit = 4;
+    public int chunksPerHit = 2;
 
     [Tooltip("Radius der herausgebrochenen Kugel. Die Kugel sitzt in der Wand, damit dahinter Fels stehen bleibt.")]
-    public float carveRadius = 1.5f;
+    public float carveRadius = 0.5f;
 
     public LayerMask blockLayerMask = ~0;
     public bool faceGnomeTowardBlock = true;
@@ -52,6 +52,9 @@ public class MiningTool : MonoBehaviour
         if (gnome == null)
             return;
 
+        PlayPickaxeSwing(gnome);
+        gnome.TriggerMineAnimation(false);
+
         Ray ray = keyed || cam == null
             ? ForwardRay(gnome)
             : cam.ScreenPointToRay(screenPosition);
@@ -68,7 +71,7 @@ public class MiningTool : MonoBehaviour
             gnome.FaceWorldDirection(aim);
         }
 
-        StrikeAndMine(gnome, hit, block);
+        ApplyMining(hit, block);
         StopAllCoroutines();
         StartCoroutine(FlashCrosshair());
     }
@@ -109,6 +112,11 @@ public class MiningTool : MonoBehaviour
         }
 
         PlayPickaxeSwing(gnome);
+        return ApplyMining(hit, block);
+    }
+
+    bool ApplyMining(RaycastHit hit, MineableBlock block)
+    {
         SpawnStoneChunks(hit);
         CarveHole(hit);
 
@@ -141,18 +149,37 @@ public class MiningTool : MonoBehaviour
 
     void PlayPickaxeSwing(GnomePlayerController gnome)
     {
-        Transform[] parts = gnome.GetComponentsInChildren<Transform>(true);
+        Transform pickaxe = FindPickaxe(gnome);
+        if (pickaxe == null && Camera.main != null)
+            pickaxe = FindPickaxe(Camera.main.transform);
+
+        if (pickaxe == null)
+            return;
+
+        PickaxeSwing swing = pickaxe.GetComponent<PickaxeSwing>();
+        if (swing == null)
+            swing = pickaxe.gameObject.AddComponent<PickaxeSwing>();
+        swing.Play();
+    }
+
+    static Transform FindPickaxe(GnomePlayerController gnome)
+    {
+        return gnome != null ? FindPickaxe(gnome.transform) : null;
+    }
+
+    static Transform FindPickaxe(Transform root)
+    {
+        if (root == null)
+            return null;
+
+        Transform[] parts = root.GetComponentsInChildren<Transform>(true);
         for (int i = 0; i < parts.Length; i++)
         {
-            if (parts[i].name != "Pickaxe")
-                continue;
-
-            PickaxeSwing swing = parts[i].GetComponent<PickaxeSwing>();
-            if (swing == null)
-                swing = parts[i].gameObject.AddComponent<PickaxeSwing>();
-            swing.Play();
-            return;
+            if (parts[i].name == "Pickaxe")
+                return parts[i];
         }
+
+        return null;
     }
 
     void SpawnStoneChunks(RaycastHit hit)
@@ -161,18 +188,20 @@ public class MiningTool : MonoBehaviour
             return;
 
         int count = Mathf.Max(1, chunksPerHit);
-        Vector3 origin = hit.point + hit.normal * 0.12f;
+        const float debrisScale = 0.34f;
+        Vector3 origin = hit.point + hit.normal * 0.05f;
         for (int i = 0; i < count; i++)
         {
-            Vector3 point = origin + Random.insideUnitSphere * 0.07f;
+            Vector3 point = origin + Random.insideUnitSphere * 0.03f;
             GameObject chunk = stoneChunkPrefab != null
                 ? Instantiate(stoneChunkPrefab, point, Random.rotation)
                 : CreateFallbackChunk(point);
             chunk.name = "StoneChunk";
+            chunk.transform.localScale *= debrisScale;
             Rigidbody body = chunk.GetComponent<Rigidbody>();
             if (body == null)
                 body = chunk.AddComponent<Rigidbody>();
-            body.mass = Random.Range(0.25f, 0.7f);
+            body.mass = Random.Range(0.08f, 0.22f);
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             Vector3 impulse = hit.normal * Random.Range(1.2f, 2.4f);
             impulse += Vector3.down * Random.Range(0.15f, 0.7f);
@@ -188,11 +217,17 @@ public class MiningTool : MonoBehaviour
 
     void CarveHole(RaycastHit hit)
     {
-        if (hit.collider == null || Mathf.Abs(hit.normal.y) > 0.5f)
+        if (hit.collider == null)
             return;
 
-        float radius = Mathf.Clamp(carveRadius, 1.2f, 1.8f);
+        // Schräge Stollenwände haben oft eine deutliche Y-Komponente. Nur Boden und Decke bleiben ausgenommen.
         CaveChunk chunk = hit.collider.GetComponentInParent<CaveChunk>();
+        if (Mathf.Abs(hit.normal.y) > 0.82f && chunk == null)
+            return;
+        if (chunk != null && Mathf.Abs(hit.normal.y) > 0.82f)
+            return;
+
+        float radius = Mathf.Clamp(carveRadius, 0.35f, 0.7f);
         if (chunk != null)
         {
             CaveGenerator generator = chunk.GetComponentInParent<CaveGenerator>();
@@ -247,7 +282,7 @@ public class MiningTool : MonoBehaviour
     bool TryGetStrikeHit(Ray ray, GnomePlayerController gnome, out RaycastHit hit)
     {
         hit = default;
-        float distance = Mathf.Clamp(miningRange, 2.5f, 3.5f);
+        float distance = Mathf.Clamp(miningRange, 2.5f, 6f);
         int count = Physics.RaycastNonAlloc(ray, AimHits, distance, blockLayerMask, QueryTriggerInteraction.Ignore);
         float nearest = float.PositiveInfinity;
         bool found = false;

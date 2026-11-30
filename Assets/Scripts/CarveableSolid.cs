@@ -16,7 +16,7 @@ namespace CaveSystem
         public void Carve(Vector3 worldPoint, float radius)
         {
             CaptureBounds();
-            radius = Mathf.Clamp(radius, 1f, 1.5f);
+            radius = Mathf.Clamp(radius, 0.35f, 0.7f);
             if (digs == null)
                 digs = new List<Vector4>();
             digs.Add(new Vector4(worldPoint.x, worldPoint.y, worldPoint.z, radius));

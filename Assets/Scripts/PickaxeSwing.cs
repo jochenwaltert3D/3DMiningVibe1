@@ -19,12 +19,19 @@ namespace ThreeDMiningVibe1
             CaptureRest();
         }
 
+        public bool IsSwinging => _time >= 0f;
+
         public void Play()
         {
-            if (!_hasRest)
+            if (!_hasRest || _time < 0f)
                 CaptureRest();
 
             _time = 0f;
+        }
+
+        public void RecaptureRest()
+        {
+            CaptureRest();
         }
 
         void LateUpdate()
