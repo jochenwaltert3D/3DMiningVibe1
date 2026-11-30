@@ -1,0 +1,342 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace CaveSystem
+{
+    /// <summary>
+    /// Steuert Spline, Dichtefeld, Chunk-Meshing und Set-Dressing.
+    /// Der Ursprung dieses Objekts liegt im ersten Tunnel. Die Skalierung sollte 1 bleiben.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class CaveGenerator : MonoBehaviour
+    {
+        public CaveProfile profile;
+
+        [Tooltip("Set-Dressing direkt nach dem Mesh erzeugen.")]
+        public bool generateDressing = true;
+
+        [Tooltip("Gradienten des Dichtefelds. Das vermeidet sichtbare Normalen-Nähte zwischen Chunks. Ausgeschaltet wird Mesh.RecalculateNormals verwendet.")]
+        public bool useAnalyticalNormals = true;
+
+        [Tooltip("Dreht Winding und Normalen um, falls eine Pipeline die Innenflächen verwirft.")]
+        public bool invertNormals;
+
+        public LayerMask scatterMask = ~0;
+
+        public List<CaveNode> nodes = new List<CaveNode>();
+        public List<CaveSegment> segments = new List<CaveSegment>();
+
+        Material _runtimeMaterial;
+
+        void Reset()
+        {
+            scatterMask = ~0;
+            generateDressing = true;
+            useAnalyticalNormals = true;
+        }
+
+        [ContextMenu("Generate Cave")]
+        public void GenerateCave()
+        {
+            if (profile == null)
+            {
+                Debug.LogError("Cave Generator: Kein Cave Profile zugewiesen.", this);
+                return;
+            }
+
+            try
+            {
+                ClearCave();
+                Report("Baue Höhlenpfad", 0.02f);
+                if (segments == null)
+                    segments = new List<CaveSegment>();
+                nodes = CaveSplineBuilder.Build(profile, segments);
+                if (nodes.Count < 2 || segments.Count == 0)
+                {
+                    Debug.LogError("Cave Generator: Der Pfad hat keine gültigen Segmente ergeben.", this);
+                    return;
+                }
+
+                var field = new CaveDensityField(profile, nodes, segments);
+                List<Vector3Int> coords = CaveChunk.CollectCoords(profile, nodes, segments);
+                var context = new CaveBuildContext
+                {
+                    profile = profile,
+                    field = field,
+                    material = ResolveMaterial(),
+                    scratch = new MarchingCubesMesher.Scratch(),
+                    useAnalyticalNormals = useAnalyticalNormals,
+                    invertNormals = invertNormals
+                };
+
+                int built = 0;
+                for (int i = 0; i < coords.Count; i++)
+                {
+                    Report("Meshe Chunk " + (i + 1) + " / " + coords.Count, 0.05f + 0.8f * (i / (float)Mathf.Max(1, coords.Count)));
+                    if (CaveChunk.Create(context, coords[i], transform) != null)
+                        built++;
+                }
+
+                if (built == 0)
+                    Debug.LogWarning("Cave Generator: Kein Chunk hat eine Oberfläche erzeugt. Radius, Voxelgröße oder Noise prüfen.", this);
+
+                if (generateDressing && built > 0)
+                {
+                    Report("Platziere Set-Dressing", 0.9f);
+                    CaveDetailScatterer.Scatter(this);
+                }
+
+                Report("Fertig", 1f);
+                Debug.Log("Cave Generator: " + built + " Chunks, " + nodes.Count + " Knoten, " + segments.Count + " Segmente.", this);
+            }
+            finally
+            {
+                ClearProgress();
+                MarkDirty();
+            }
+        }
+
+        [ContextMenu("Regenerate Dressing Only")]
+        public void RegenerateDressingOnly()
+        {
+            if (profile == null)
+            {
+                Debug.LogError("Cave Generator: Kein Cave Profile zugewiesen.", this);
+                return;
+            }
+
+            if (GetComponentsInChildren<CaveChunk>().Length == 0)
+            {
+                Debug.LogWarning("Cave Generator: Es gibt noch kein Mesh. Zuerst Generate Cave ausführen.", this);
+                return;
+            }
+
+            try
+            {
+                Report("Erneuere Set-Dressing", 0.3f);
+                ClearDressing();
+                CaveDetailScatterer.Scatter(this);
+            }
+            finally
+            {
+                ClearProgress();
+                MarkDirty();
+            }
+        }
+
+        [ContextMenu("Clear Cave")]
+        public void ClearCave()
+        {
+            var doomed = new List<GameObject>();
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                Transform child = transform.GetChild(i);
+                if (child.GetComponent<CaveChunk>() != null)
+                    doomed.Add(child.gameObject);
+            }
+
+            for (int i = 0; i < doomed.Count; i++)
+                DestroyChunkHierarchy(doomed[i]);
+
+            if (nodes != null)
+                nodes.Clear();
+            if (segments != null)
+                segments.Clear();
+            DestroyGenerated(_runtimeMaterial);
+            _runtimeMaterial = null;
+            MarkDirty();
+        }
+
+        public void ClearDressing()
+        {
+            CaveChunk[] chunks = GetComponentsInChildren<CaveChunk>();
+            for (int i = 0; i < chunks.Length; i++)
+            {
+                Transform dressing = chunks[i].transform.Find("Dressing");
+                if (dressing == null)
+                    continue;
+
+                var children = new List<GameObject>(dressing.childCount);
+                for (int c = 0; c < dressing.childCount; c++)
+                    children.Add(dressing.GetChild(c).gameObject);
+
+                for (int c = 0; c < children.Count; c++)
+                    DestroyGenerated(children[c]);
+            }
+        }
+
+        public Material ResolveMaterial()
+        {
+            if (profile != null && profile.caveMaterial != null)
+                return profile.caveMaterial;
+
+            if (_runtimeMaterial != null)
+                return _runtimeMaterial;
+
+            _runtimeMaterial = new Material(FindPipelineShader())
+            {
+                name = "CaveRuntimeMaterial"
+            };
+
+            Color rock = new Color(0.23f, 0.19f, 0.16f, 1f);
+            if (_runtimeMaterial.HasProperty("_BaseColor"))
+                _runtimeMaterial.SetColor("_BaseColor", rock);
+            if (_runtimeMaterial.HasProperty("_Color"))
+                _runtimeMaterial.SetColor("_Color", rock);
+            if (_runtimeMaterial.HasProperty("_Smoothness"))
+                _runtimeMaterial.SetFloat("_Smoothness", 0.16f);
+            if (_runtimeMaterial.HasProperty("_Metallic"))
+                _runtimeMaterial.SetFloat("_Metallic", 0.02f);
+            return _runtimeMaterial;
+        }
+
+        public static void DestroyGenerated(UnityEngine.Object obj)
+        {
+            if (obj == null)
+                return;
+
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                UnityEngine.Object.DestroyImmediate(obj);
+                return;
+            }
+#endif
+            if (obj is GameObject go)
+                go.SetActive(false);
+            UnityEngine.Object.Destroy(obj);
+        }
+
+        static Shader FindPipelineShader()
+        {
+            RenderPipelineAsset pipeline = GraphicsSettings.currentRenderPipeline;
+            string pipelineName = pipeline != null ? pipeline.GetType().Name : string.Empty;
+            Shader shader = null;
+
+            if (pipelineName.IndexOf("HDRenderPipeline", StringComparison.Ordinal) >= 0)
+                shader = Shader.Find("HDRP/Lit");
+            else
+            {
+                shader = Shader.Find("CaveGenerator/CaveTriplanar");
+                if (shader == null)
+                    shader = Shader.Find("Universal Render Pipeline/Lit");
+            }
+
+            if (shader == null)
+                shader = Shader.Find("Standard");
+            if (shader == null)
+                shader = Shader.Find("Diffuse");
+            if (shader == null)
+                shader = Shader.Find("Hidden/InternalErrorShader");
+            return shader;
+        }
+
+        static void DestroyChunkHierarchy(GameObject chunk)
+        {
+            MeshFilter[] filters = chunk.GetComponentsInChildren<MeshFilter>(true);
+            for (int i = 0; i < filters.Length; i++)
+            {
+                Mesh mesh = filters[i].sharedMesh;
+                filters[i].sharedMesh = null;
+                MeshCollider collider = filters[i].GetComponent<MeshCollider>();
+                if (collider != null)
+                    collider.sharedMesh = null;
+                DestroyGenerated(mesh);
+            }
+
+            DestroyGenerated(chunk);
+        }
+
+        void OnDrawGizmosSelected()
+        {
+            if (profile == null)
+                return;
+
+            bool preview = nodes == null || nodes.Count == 0;
+            List<CaveNode> drawNodes = nodes;
+            List<CaveSegment> drawSegments = segments;
+            if (preview)
+            {
+                drawSegments = new List<CaveSegment>();
+                drawNodes = CaveSplineBuilder.Build(profile, drawSegments);
+            }
+
+            Gizmos.matrix = transform.localToWorldMatrix;
+            Gizmos.color = preview ? new Color(0.35f, 0.85f, 1f, 0.95f) : new Color(0.2f, 0.95f, 0.45f, 0.95f);
+            if (drawSegments != null && drawNodes != null)
+            {
+                for (int i = 0; i < drawSegments.Count; i++)
+                {
+                    CaveSegment segment = drawSegments[i];
+                    if (segment.from < 0 || segment.to < 0 || segment.from >= drawNodes.Count || segment.to >= drawNodes.Count)
+                        continue;
+                    Gizmos.DrawLine(drawNodes[segment.from].position, drawNodes[segment.to].position);
+                }
+
+                for (int i = 0; i < drawNodes.Count; i++)
+                {
+                    Gizmos.color = drawNodes[i].isChamber
+                        ? new Color(1f, 0.68f, 0.18f, 0.95f)
+                        : new Color(0.45f, 0.8f, 1f, 0.45f);
+                    Gizmos.DrawWireSphere(drawNodes[i].position, drawNodes[i].isChamber ? 0.55f : 0.2f);
+                }
+            }
+
+            CaveChunk[] chunks = GetComponentsInChildren<CaveChunk>();
+            Gizmos.color = new Color(1f, 1f, 1f, 0.28f);
+            if (chunks.Length > 0)
+            {
+                for (int i = 0; i < chunks.Length; i++)
+                {
+                    Gizmos.matrix = chunks[i].transform.localToWorldMatrix;
+                    Gizmos.DrawWireCube(chunks[i].localBounds.center, chunks[i].localBounds.size);
+                }
+            }
+            else if (drawNodes != null && drawSegments != null)
+            {
+                Gizmos.matrix = transform.localToWorldMatrix;
+                List<Vector3Int> coords = CaveChunk.CollectCoords(profile, drawNodes, drawSegments);
+                for (int i = 0; i < coords.Count; i++)
+                {
+                    Bounds bounds = CaveChunk.BoundsOf(profile, coords[i]);
+                    Gizmos.DrawWireCube(bounds.center, bounds.size);
+                }
+            }
+
+            Gizmos.matrix = Matrix4x4.identity;
+        }
+
+        static void Report(string message, float progress)
+        {
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+                UnityEditor.EditorUtility.DisplayProgressBar("Cave Generator", message, Mathf.Clamp01(progress));
+#else
+            _ = message;
+            _ = progress;
+#endif
+        }
+
+        static void ClearProgress()
+        {
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+                UnityEditor.EditorUtility.ClearProgressBar();
+#endif
+        }
+
+        void MarkDirty()
+        {
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                UnityEditor.EditorUtility.SetDirty(this);
+                if (gameObject.scene.IsValid())
+                    UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+            }
+#endif
+        }
+    }
+}
