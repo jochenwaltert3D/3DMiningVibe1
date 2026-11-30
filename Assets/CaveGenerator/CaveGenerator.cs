@@ -241,35 +241,49 @@ namespace CaveSystem
         /// </summary>
         public bool Carve(Vector3 worldPoint, float radius)
         {
+            return Carve(worldPoint, radius, Vector3.zero);
+        }
+
+        /// <summary>
+        /// Schlägt eine Kugel in den Fels. intoWall zeigt von der Oberfläche tiefer in die Wand,
+        /// damit hinter der alten Fläche weiter Gestein stehen bleibt.
+        /// </summary>
+        public bool Carve(Vector3 worldPoint, float radius, Vector3 intoWall)
+        {
             if (profile == null || nodes == null || nodes.Count < 2 || segments == null || segments.Count == 0)
                 return false;
 
-            radius = Mathf.Clamp(radius, 1f, 1.5f);
-            Vector3 local = transform.InverseTransformPoint(worldPoint);
+            radius = Mathf.Clamp(radius, 1.2f, 1.8f);
+            Vector3 center = worldPoint;
+            if (intoWall.sqrMagnitude > 0.0001f)
+                center += intoWall.normalized * (radius * 0.55f);
+
+            Vector3 local = transform.InverseTransformPoint(center);
             if (excavations == null)
                 excavations = new List<Vector4>();
 
-            bool touches = false;
-            CaveChunk[] existing = GetComponentsInChildren<CaveChunk>();
-            float reach = radius + Mathf.Max(0.4f, profile.voxelSize * 2f);
-            for (int i = 0; i < existing.Length; i++)
-            {
-                if (existing[i] == null)
-                    continue;
-                if (ChunkIntersects(existing[i], local, reach))
-                {
-                    touches = true;
-                    break;
-                }
-            }
-
-            if (!touches)
+            bool diggingDeeper = intoWall.sqrMagnitude > 0.0001f;
+            if (!diggingDeeper && !TouchesExistingChunk(local, radius + 0.6f))
                 return false;
 
             excavations.Add(new Vector4(local.x, local.y, local.z, radius));
-            RebuildTouching(local, radius);
+            // Die Hülle hinter der Kugel bleibt Fels, damit der Hohlraum eine Rückwand hat und weiter abgegraben werden kann.
+            float cover = radius + (diggingDeeper ? 1.8f : profile.voxelSize * 3f);
+            RebuildVolume(local, cover);
             MarkDirty();
             return true;
+        }
+
+        bool TouchesExistingChunk(Vector3 localCenter, float radius)
+        {
+            CaveChunk[] existing = GetComponentsInChildren<CaveChunk>();
+            for (int i = 0; i < existing.Length; i++)
+            {
+                if (existing[i] != null && ChunkIntersects(existing[i], localCenter, radius))
+                    return true;
+            }
+
+            return false;
         }
 
         CaveDensityField CreateField()
@@ -279,7 +293,7 @@ namespace CaveSystem
             return field;
         }
 
-        void RebuildTouching(Vector3 localCenter, float radius)
+        void RebuildVolume(Vector3 localCenter, float radius)
         {
             CaveDensityField field = CreateField();
             var context = new CaveBuildContext
@@ -292,17 +306,40 @@ namespace CaveSystem
                 invertNormals = invertNormals
             };
 
+            float size = Mathf.Max(0.5f, profile.chunkSize);
+            Vector3 min = localCenter - Vector3.one * radius;
+            Vector3 max = localCenter + Vector3.one * radius;
+            int x0 = Mathf.FloorToInt(min.x / size);
+            int y0 = Mathf.FloorToInt(min.y / size);
+            int z0 = Mathf.FloorToInt(min.z / size);
+            int x1 = Mathf.FloorToInt(max.x / size);
+            int y1 = Mathf.FloorToInt(max.y / size);
+            int z1 = Mathf.FloorToInt(max.z / size);
+
+            var coords = new List<Vector3Int>();
+            for (int y = y0; y <= y1; y++)
+            {
+                for (int z = z0; z <= z1; z++)
+                {
+                    for (int x = x0; x <= x1; x++)
+                        coords.Add(new Vector3Int(x, y, z));
+                }
+            }
+
             CaveChunk[] existing = GetComponentsInChildren<CaveChunk>();
             var doomed = new List<GameObject>();
-            var coords = new List<Vector3Int>();
-            float reach = radius + profile.voxelSize * 3f;
             for (int i = 0; i < existing.Length; i++)
             {
                 CaveChunk chunk = existing[i];
-                if (chunk == null || !ChunkIntersects(chunk, localCenter, reach))
+                if (chunk == null)
                     continue;
-                coords.Add(chunk.coordinate);
-                doomed.Add(chunk.gameObject);
+                for (int c = 0; c < coords.Count; c++)
+                {
+                    if (chunk.coordinate != coords[c])
+                        continue;
+                    doomed.Add(chunk.gameObject);
+                    break;
+                }
             }
 
             for (int i = 0; i < doomed.Count; i++)

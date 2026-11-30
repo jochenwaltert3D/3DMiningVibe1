@@ -20,8 +20,8 @@ public class MiningTool : MonoBehaviour
 
     public int chunksPerHit = 4;
 
-    [Tooltip("Radius der herausgebrochenen Kugel in Abschlusswand, Seitenwand und Höhlen-Chunks.")]
-    public float carveRadius = 1.2f;
+    [Tooltip("Radius der herausgebrochenen Kugel. Die Kugel sitzt in der Wand, damit dahinter Fels stehen bleibt.")]
+    public float carveRadius = 1.5f;
 
     public LayerMask blockLayerMask = ~0;
     public bool faceGnomeTowardBlock = true;
@@ -90,7 +90,7 @@ public class MiningTool : MonoBehaviour
         if (Physics.Raycast(origin, toBlock.normalized, out hit, miningRange + 1f, blockLayerMask, QueryTriggerInteraction.Ignore))
             return StrikeAndMine(gnome, hit, block);
 
-        hit.point = blockCollider.ClosestPoint(origin);
+        hit.point = ClosestColliderPoint(blockCollider, origin);
         hit.normal = (origin - hit.point).normalized;
         return StrikeAndMine(gnome, hit, block);
     }
@@ -191,13 +191,13 @@ public class MiningTool : MonoBehaviour
         if (hit.collider == null || Mathf.Abs(hit.normal.y) > 0.5f)
             return;
 
-        float radius = Mathf.Clamp(carveRadius, 1f, 1.5f);
+        float radius = Mathf.Clamp(carveRadius, 1.2f, 1.8f);
         CaveChunk chunk = hit.collider.GetComponentInParent<CaveChunk>();
         if (chunk != null)
         {
             CaveGenerator generator = chunk.GetComponentInParent<CaveGenerator>();
             if (generator != null)
-                generator.Carve(hit.point, radius);
+                generator.Carve(hit.point, radius, -hit.normal);
             return;
         }
 
@@ -283,8 +283,17 @@ public class MiningTool : MonoBehaviour
         if (body != null)
             origin = gnome.transform.TransformPoint(body.center);
 
-        Vector3 closest = blockCollider.ClosestPoint(origin);
+        Vector3 closest = ClosestColliderPoint(blockCollider, origin);
         return (closest - origin).sqrMagnitude <= miningRange * miningRange;
+    }
+
+    static Vector3 ClosestColliderPoint(Collider col, Vector3 origin)
+    {
+        MeshCollider mesh = col as MeshCollider;
+        if (mesh != null && !mesh.convex)
+            return col.bounds.ClosestPoint(origin);
+
+        return col.ClosestPoint(origin);
     }
 
     bool TryReadPrimaryClick(out Vector2 screenPosition)

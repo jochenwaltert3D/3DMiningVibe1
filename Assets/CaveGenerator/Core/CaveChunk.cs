@@ -102,10 +102,12 @@ namespace CaveSystem
             Bounds query = BoundsOf(profile, coord);
             query.Expand(cellSize * 2f);
             context.field.CollectSegments(query, context.scratch.segments);
-            if (context.scratch.segments.Count == 0)
+            bool dug = context.field.IntersectsDig(query);
+            if (context.scratch.segments.Count == 0 && !dug)
                 return null;
 
-            context.field.SetSegmentFilter(context.scratch.segments);
+            // Ausserhalb der Stollen bleibt das Feld massiver Fels. Ein Abbau schneidet dort einen Hohlraum hinein.
+            context.field.SetSegmentFilter(context.scratch.segments.Count > 0 ? context.scratch.segments : null);
             Mesh mesh = MarchingCubesMesher.Build(
                 context.field,
                 origin,

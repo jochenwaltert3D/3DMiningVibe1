@@ -202,6 +202,23 @@ namespace CaveSystem
                 _digs.Add(digs[i]);
         }
 
+        public bool IntersectsDig(Bounds area)
+        {
+            for (int i = 0; i < _digs.Count; i++)
+            {
+                Vector4 dig = _digs[i];
+                Vector3 center = new Vector3(dig.x, dig.y, dig.z);
+                Vector3 closest = center;
+                closest.x = Mathf.Clamp(closest.x, area.min.x, area.max.x);
+                closest.y = Mathf.Clamp(closest.y, area.min.y, area.max.y);
+                closest.z = Mathf.Clamp(closest.z, area.min.z, area.max.z);
+                if ((closest - center).sqrMagnitude <= dig.w * dig.w)
+                    return true;
+            }
+
+            return false;
+        }
+
         public void CollectSegments(Bounds area, List<int> into)
         {
             into.Clear();
