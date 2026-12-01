@@ -1,7 +1,14 @@
 fileFormatVersion: 2
 guid: 50e0d5f0490eb5a45b0b5952db236f7d
+AssetOrigin:
+  serializedVersion: 1
+  productId: 215058
+  packageName: FREE - 32 RPG Animations
+  packageVersion: 1.1
+  assetPath: Assets/Blink/Art/Animations/Animations_Starter_Pack/Movement/RollRight.fbx
+  uploadId: 489767
 ModelImporter:
-  serializedVersion: 19301
+  serializedVersion: 24600
   internalIDToNameTable:
   - first:
       74: 416870459326255563
@@ -15,16 +22,16 @@ ModelImporter:
     materialName: 0
     materialSearch: 1
     materialLocation: 1
+    searchTexturesGlobally: 1
   animations:
     legacyGenerateAnimations: 4
     bakeSimulation: 0
     resampleCurves: 1
     optimizeGameObjects: 0
+    removeConstantScaleCurves: 0
     motionNodeName: 
-    rigImportErrors: 
-    rigImportWarnings: 
     animationImportErrors: 
-    animationImportWarnings: 
+    animationImportWarnings: "\nClip 'human_male_roll_right_01' has import animation warnings that might lower retargeting quality:\nNote: Activate translation DOF on avatar to improve retargeting quality.\n\t'Knee_R' has translation animation that will be discarded.\n\t'Ankle_R' has translation animation that will be discarded.\n\t'Toes_R' has translation animation that will be discarded.\n\t'Knee_L' has translation animation that will be discarded.\n\t'Ankle_L' has translation animation that will be discarded.\n\t'Toes_L' has translation animation that will be discarded.\n"
     animationRetargetingWarnings: 
     animationDoRetargetingWarnings: 0
     importAnimatedCustomProperties: 0
@@ -59,7 +66,7 @@ ModelImporter:
       keepOriginalPositionXZ: 0
       heightFromFeet: 0
       mirror: 0
-      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000u
       curves: []
       events: []
       transformMask: []
@@ -88,7 +95,7 @@ ModelImporter:
       keepOriginalPositionXZ: 1
       heightFromFeet: 1
       mirror: 0
-      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000u
       curves: []
       events: []
       transformMask: []
@@ -103,27 +110,42 @@ ModelImporter:
     addColliders: 0
     useSRGBMaterialColor: 1
     sortHierarchyByName: 1
+    preBakeConvexCollisionMesh: 0
+    preBakeTriangleCollisionMesh: 0
+    importPhysicalCameras: 1
     importVisibility: 1
     importBlendShapes: 1
     importCameras: 1
     importLights: 1
+    nodeNameCollisionStrategy: 0
     fileIdsGeneration: 2
     swapUVChannels: 0
     generateSecondaryUV: 0
     useFileUnits: 1
     keepQuads: 0
     weldVertices: 1
+    bakeAxisConversion: 0
     preserveHierarchy: 0
     skinWeightsMode: 0
     maxBonesPerVertex: 4
     minBoneWeight: 0.001
+    optimizeBones: 1
+    generateMeshLods: 0
+    meshLodGenerationFlags: 0
+    maximumMeshLod: -1
+    importUVs: -1
+    importVertexColors: 1
     meshOptimizationFlags: -1
     indexFormat: 0
     secondaryUVAngleDistortion: 8
     secondaryUVAreaDistortion: 15.000001
     secondaryUVHardAngle: 88
+    secondaryUVMarginMethod: 0
+    secondaryUVMinLightmapResolution: 40
+    secondaryUVMinObjectScale: 1
     secondaryUVPackMargin: 4
     useFileScale: 1
+    strictVertexDataChecks: 0
   tangentSpace:
     normalSmoothAngle: 60
     normalImportMode: 0
@@ -132,6 +154,7 @@ ModelImporter:
     legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes: 0
     blendShapeNormalImportMode: 1
     normalSmoothingSource: 0
+    calculateBlendshapeNormalsDeltaFromImportedNormals: 1
   referencedClips: []
   importAnimation: 1
   humanDescription:
@@ -721,12 +744,12 @@ ModelImporter:
     - name: MiddleFinger2_R
       parentName: MiddleFinger1_R
       position: {x: -0.040953893, y: 8.8817837e-17, z: 1.9895197e-15}
-      rotation: {x: 0.03458005, y: -0.038822256, z: -0.0059194914, w: 0.99863017}
+      rotation: {x: 0.034580044, y: -0.038822204, z: -0.0059194923, w: 0.9986301}
       scale: {x: 1, y: 1, z: 1}
     - name: MiddleFinger3_R
       parentName: MiddleFinger2_R
       position: {x: -0.031892635, y: 1.3322676e-17, z: -2.842171e-16}
-      rotation: {x: 0.0018633741, y: -0.03850307, z: -0.0012078979, w: 0.9992561}
+      rotation: {x: 0.0018633779, y: -0.03850311, z: -0.0012078944, w: 0.999256}
       scale: {x: 1, y: 1, z: 1}
     - name: MiddleFinger4_R
       parentName: MiddleFinger3_R
@@ -741,12 +764,12 @@ ModelImporter:
     - name: ThumbFinger2_R
       parentName: ThumbFinger1_R
       position: {x: -0.045604885, y: -8.5265126e-16, z: 1.5099033e-16}
-      rotation: {x: 0.06803906, y: -0.03968746, z: 0.009566988, w: 0.9968471}
+      rotation: {x: 0.06803903, y: -0.039687444, z: 0.0095669655, w: 0.9968471}
       scale: {x: 1, y: 1, z: 1}
     - name: ThumbFinger3_R
       parentName: ThumbFinger2_R
       position: {x: -0.04170536, y: 5.684342e-16, z: -1.7763567e-16}
-      rotation: {x: 0.045145094, y: -0.03902402, z: 0.010631712, w: 0.9981613}
+      rotation: {x: 0.04514497, y: -0.03902483, z: 0.0106317345, w: 0.9981613}
       scale: {x: 1, y: 1, z: 1}
     - name: ThumbFinger4_R
       parentName: ThumbFinger3_R
@@ -766,7 +789,7 @@ ModelImporter:
     - name: IndexFinger3_R
       parentName: IndexFinger2_R
       position: {x: -0.033007883, y: -7.105427e-16, z: -1.4210854e-15}
-      rotation: {x: 0.0012819911, y: -0.037509117, z: -0.015517383, w: 0.99917495}
+      rotation: {x: 0.0012819935, y: -0.037508983, z: -0.015517324, w: 0.999175}
       scale: {x: 1, y: 1, z: 1}
     - name: IndexFinger4_R
       parentName: IndexFinger3_R
@@ -776,17 +799,17 @@ ModelImporter:
     - name: RingFinger1_R
       parentName: Wrist_R
       position: {x: -0.13536735, y: -0.028893998, z: -0.006604448}
-      rotation: {x: 0.059383377, y: -0.040320273, z: 0.06699705, w: 0.995168}
+      rotation: {x: 0.059383363, y: -0.04032029, z: 0.066997066, w: 0.995168}
       scale: {x: 1, y: 1, z: 1}
     - name: RingFinger2_R
       parentName: RingFinger1_R
       position: {x: -0.037358366, y: 5.3290704e-17, z: 0}
-      rotation: {x: 0.0060660266, y: -0.036934886, z: -0.0056140707, w: 0.99928355}
+      rotation: {x: 0.0060660453, y: -0.03693493, z: -0.0056140386, w: 0.99928355}
       scale: {x: 1, y: 1, z: 1}
     - name: RingFinger3_R
       parentName: RingFinger2_R
       position: {x: -0.031519532, y: -1.9539925e-16, z: -3.9790393e-15}
-      rotation: {x: 0.033849083, y: -0.03896966, z: -0.0043976638, w: 0.9986573}
+      rotation: {x: 0.033849087, y: -0.038969625, z: -0.00439766, w: 0.9986572}
       scale: {x: 1, y: 1, z: 1}
     - name: RingFinger4_R
       parentName: RingFinger3_R
@@ -836,12 +859,12 @@ ModelImporter:
     - name: Shoulder_L
       parentName: Scapula_L
       position: {x: 0.1601757, y: -0.0012366166, z: 0.00081219285}
-      rotation: {x: -0.08808097, y: -0.0061675566, z: -0.04011163, w: 0.9952863}
+      rotation: {x: -0.08808096, y: -0.0061675548, z: -0.04011164, w: 0.9952863}
       scale: {x: 1, y: 1, z: 1}
     - name: Elbow_L
       parentName: Shoulder_L
       position: {x: 0.30623648, y: 0, z: 5.684342e-16}
-      rotation: {x: 0.0004630683, y: 0.0050920974, z: 0.0029497836, w: 0.9999826}
+      rotation: {x: 0.00046309066, y: 0.0050922097, z: 0.0029498348, w: 0.9999826}
       scale: {x: 1, y: 1, z: 1}
     - name: Wrist_L
       parentName: Elbow_L
@@ -851,17 +874,17 @@ ModelImporter:
     - name: MiddleFinger1_L
       parentName: Wrist_L
       position: {x: 0.14000352, y: -3.1974422e-16, z: -1.4210854e-15}
-      rotation: {x: 0.01412511, y: -0.06579179, z: 0.04894802, w: 0.996532}
+      rotation: {x: 0.01412512, y: -0.065793015, z: 0.04894856, w: 0.99653196}
       scale: {x: 1, y: 1, z: 1}
     - name: MiddleFinger2_L
       parentName: MiddleFinger1_L
       position: {x: 0.040953893, y: -2.1316282e-16, z: -2.842171e-16}
-      rotation: {x: 0.034580097, y: -0.038820352, z: -0.005918858, w: 0.9986302}
+      rotation: {x: 0.03458002, y: -0.03881939, z: -0.005918815, w: 0.9986302}
       scale: {x: 1, y: 1, z: 1}
     - name: MiddleFinger3_L
       parentName: MiddleFinger2_L
       position: {x: 0.031892635, y: -3.241851e-16, z: 5.684342e-16}
-      rotation: {x: 0.0018634483, y: -0.038502987, z: -0.0012079052, w: 0.9992561}
+      rotation: {x: 0.0018635157, y: -0.038501244, z: -0.0012088441, w: 0.99925613}
       scale: {x: 1, y: 1, z: 1}
     - name: MiddleFinger4_L
       parentName: MiddleFinger3_L
@@ -871,17 +894,17 @@ ModelImporter:
     - name: ThumbFinger1_L
       parentName: Wrist_L
       position: {x: 0.04548474, y: -0.038080018, z: 0.0040672245}
-      rotation: {x: -0.54313576, y: 0.15111357, z: -0.32465875, w: 0.7594505}
+      rotation: {x: -0.5431362, y: 0.15111284, z: -0.3246594, w: 0.7594501}
       scale: {x: 1, y: 1, z: 1}
     - name: ThumbFinger2_L
       parentName: ThumbFinger1_L
       position: {x: 0.045604885, y: 0, z: -3.7303492e-16}
-      rotation: {x: 0.06803888, y: -0.039685447, z: 0.009566623, w: 0.99684715}
+      rotation: {x: 0.06803895, y: -0.039687134, z: 0.009566717, w: 0.9968471}
       scale: {x: 1, y: 1, z: 1}
     - name: ThumbFinger3_L
       parentName: ThumbFinger2_L
       position: {x: 0.04170536, y: 0, z: -2.4868996e-16}
-      rotation: {x: 0.04514501, y: -0.03902301, z: 0.010631082, w: 0.99816144}
+      rotation: {x: 0.04514497, y: -0.039019942, z: 0.010630616, w: 0.9981615}
       scale: {x: 1, y: 1, z: 1}
     - name: ThumbFinger4_L
       parentName: ThumbFinger3_L
@@ -901,7 +924,7 @@ ModelImporter:
     - name: IndexFinger3_L
       parentName: IndexFinger2_L
       position: {x: 0.033007883, y: 4.2632563e-16, z: 1.4210854e-15}
-      rotation: {x: 0.0012819626, y: -0.03751147, z: -0.015517175, w: 0.99917495}
+      rotation: {x: 0.0012819814, y: -0.037509967, z: -0.015516813, w: 0.99917495}
       scale: {x: 1, y: 1, z: 1}
     - name: IndexFinger4_L
       parentName: IndexFinger3_L
@@ -911,17 +934,17 @@ ModelImporter:
     - name: RingFinger1_L
       parentName: Wrist_L
       position: {x: 0.13536735, y: 0.028893998, z: 0.006604448}
-      rotation: {x: 0.059383318, y: -0.040320408, z: 0.06699647, w: 0.99516803}
+      rotation: {x: 0.05938313, y: -0.04032106, z: 0.066996396, w: 0.99516803}
       scale: {x: 1, y: 1, z: 1}
     - name: RingFinger2_L
       parentName: RingFinger1_L
       position: {x: 0.037358366, y: -2.5757173e-16, z: 8.5265126e-16}
-      rotation: {x: 0.006066127, y: -0.036934417, z: -0.0056136427, w: 0.99928355}
+      rotation: {x: 0.0060661146, y: -0.036934916, z: -0.0056133466, w: 0.9992835}
       scale: {x: 1, y: 1, z: 1}
     - name: RingFinger3_L
       parentName: RingFinger2_L
       position: {x: 0.031519532, y: -2.1316282e-16, z: 3.694822e-15}
-      rotation: {x: 0.03384907, y: -0.038969055, z: -0.0043981434, w: 0.9986573}
+      rotation: {x: 0.033848993, y: -0.03896698, z: -0.004397767, w: 0.9986574}
       scale: {x: 1, y: 1, z: 1}
     - name: RingFinger4_L
       parentName: RingFinger3_L
@@ -931,17 +954,17 @@ ModelImporter:
     - name: PinkyFinger1_L
       parentName: Wrist_L
       position: {x: 0.122941434, y: 0.05385284, z: 0.008027577}
-      rotation: {x: 0.09373471, y: -0.04590336, z: 0.05554894, w: 0.99298596}
+      rotation: {x: 0.09373461, y: -0.045904767, z: 0.055549737, w: 0.99298584}
       scale: {x: 1, y: 1, z: 1}
     - name: PinkyFinger2_L
       parentName: PinkyFinger1_L
       position: {x: 0.023912242, y: -5.8619773e-16, z: 2.842171e-16}
-      rotation: {x: 0.033622935, y: -0.039828166, z: 0.0031392141, w: 0.99863577}
+      rotation: {x: 0.033622965, y: -0.03982789, z: 0.0031377464, w: 0.99863577}
       scale: {x: 1, y: 1, z: 1}
     - name: PinkyFinger3_L
       parentName: PinkyFinger2_L
       position: {x: 0.029992871, y: 1.4210854e-16, z: 3.126388e-15}
-      rotation: {x: 0.022663763, y: -0.03910294, z: -0.004348032, w: 0.9989687}
+      rotation: {x: 0.022663651, y: -0.03910681, z: -0.004348413, w: 0.9989686}
       scale: {x: 1, y: 1, z: 1}
     - name: PinkyFinger4_L
       parentName: PinkyFinger3_L
@@ -1027,17 +1050,13 @@ ModelImporter:
     skeletonHasParents: 1
   lastHumanDescriptionAvatarSource: {instanceID: 0}
   autoGenerateAvatarMappingIfUnspecified: 1
-  animationType: 2
+  animationType: 3
   humanoidOversampling: 1
   avatarSetup: 1
+  addHumanoidExtraRootOnlyWhenUsingAvatar: 0
+  importBlendShapeDeformPercent: 0
+  remapMaterialsIfMaterialImportModeIsNone: 1
   additionalBone: 0
   userData: 
   assetBundleName: 
   assetBundleVariant: 
-AssetOrigin:
-  serializedVersion: 1
-  productId: 215058
-  packageName: FREE - 32 RPG Animations
-  packageVersion: 1.1
-  assetPath: Assets/Blink/Art/Animations/Animations_Starter_Pack/Movement/RollRight.fbx
-  uploadId: 489767

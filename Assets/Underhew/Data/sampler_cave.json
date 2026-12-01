@@ -1,0 +1,357 @@
+{
+ "scene": "sampler_cave",
+ "units": "metres; GLB axes (+Y up); rotation in degrees about each axis",
+ "triangles": 29488,
+ "nodes": [
+  {
+   "node": "cave_cliff_straight_01",
+   "piece": "cave_cliff_straight",
+   "position": [
+    -2,
+    0.0,
+    -2.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "node": "cave_mouth_01",
+   "piece": "cave_mouth",
+   "position": [
+    2,
+    0.0,
+    -2.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "node": "cave_cliff_straight_02",
+   "piece": "cave_cliff_straight",
+   "position": [
+    6,
+    0.0,
+    -2.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "node": "cavern_floor_01",
+   "piece": "cavern_floor",
+   "position": [
+    -2,
+    0.0,
+    2.0
+   ],
+   "rotation": [
+    0.0,
+    -90.0,
+    0.0
+   ]
+  },
+  {
+   "node": "cavern_floor_02",
+   "piece": "cavern_floor",
+   "position": [
+    2,
+    0.0,
+    2.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "node": "cavern_floor_03",
+   "piece": "cavern_floor",
+   "position": [
+    6,
+    0.0,
+    2.0
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ]
+  },
+  {
+   "node": "mine_tunnel_straight_01",
+   "piece": "mine_tunnel_straight",
+   "position": [
+    2,
+    0.0,
+    -6.0
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ]
+  },
+  {
+   "node": "cave_tunnel_corner_01",
+   "piece": "cave_tunnel_corner",
+   "position": [
+    2,
+    0.0,
+    -10.0
+   ],
+   "rotation": [
+    0.0,
+    -180.0,
+    0.0
+   ]
+  },
+  {
+   "node": "cave_tunnel_straight_01",
+   "piece": "cave_tunnel_straight",
+   "position": [
+    6,
+    0.0,
+    -10.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "node": "cave_tunnel_end_01",
+   "piece": "cave_tunnel_end",
+   "position": [
+    10,
+    0.0,
+    -10.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "node": "rail_straight_4m_01",
+   "piece": "rail_straight_4m",
+   "position": [
+    2,
+    0.0,
+    2.0
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ]
+  },
+  {
+   "node": "rail_straight_4m_02",
+   "piece": "rail_straight_4m",
+   "position": [
+    2,
+    0.0,
+    -2.0
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ]
+  },
+  {
+   "node": "rail_straight_4m_03",
+   "piece": "rail_straight_4m",
+   "position": [
+    2,
+    0.0,
+    -6.0
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ]
+  },
+  {
+   "node": "rail_curve_01",
+   "piece": "rail_curve",
+   "position": [
+    2,
+    0.0,
+    -10.0
+   ],
+   "rotation": [
+    0.0,
+    -180.0,
+    0.0
+   ]
+  },
+  {
+   "node": "rail_straight_4m_04",
+   "piece": "rail_straight_4m",
+   "position": [
+    6,
+    0.0,
+    -10.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "node": "minecart_ore_copper_01",
+   "piece": "minecart_ore_copper",
+   "position": [
+    5.7,
+    0,
+    -10.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "node": "lantern_hanging_01",
+   "piece": "lantern_hanging",
+   "position": [
+    3.0,
+    2.05,
+    -6.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "node": "timber_set_01",
+   "piece": "timber_set",
+   "position": [
+    7.2,
+    0,
+    -10.0
+   ],
+   "rotation": [
+    0.0,
+    90.0,
+    0.0
+   ]
+  },
+  {
+   "node": "crystal_cluster_medium_01",
+   "piece": "crystal_cluster_medium",
+   "position": [
+    10.2,
+    0,
+    -10.4
+   ],
+   "rotation": [
+    0.0,
+    -160.0,
+    0.0
+   ]
+  },
+  {
+   "node": "ore_node_copper_01",
+   "piece": "ore_node_copper",
+   "position": [
+    9.4,
+    0,
+    -9.4
+   ],
+   "rotation": [
+    0.0,
+    120.0,
+    0.0
+   ]
+  },
+  {
+   "node": "stalagmite_medium_01",
+   "piece": "stalagmite_medium",
+   "position": [
+    6.4,
+    0,
+    -10.9
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "node": "torch_wall_01",
+   "piece": "torch_wall",
+   "position": [
+    5.4,
+    1.0,
+    -1.0
+   ],
+   "rotation": [
+    0.0,
+    -180.0,
+    0.0
+   ]
+  },
+  {
+   "node": "crate_small_01",
+   "piece": "crate_small",
+   "position": [
+    -1.4,
+    0,
+    1.1
+   ],
+   "rotation": [
+    0.0,
+    15.0,
+    0.0
+   ]
+  },
+  {
+   "node": "crate_small_02",
+   "piece": "crate_small",
+   "position": [
+    -0.9,
+    0,
+    1.6
+   ],
+   "rotation": [
+    0.0,
+    -20.0,
+    0.0
+   ]
+  },
+  {
+   "node": "pickaxe_01",
+   "piece": "pickaxe",
+   "position": [
+    4.7,
+    0,
+    1.4
+   ],
+   "rotation": [
+    0.0,
+    40.0,
+    0.0
+   ]
+  }
+ ]
+}
