@@ -42,10 +42,16 @@ namespace CaveSystem
 
         void Rebuild()
         {
+            // Bei abbaubaren Schalen den BoxCollider behalten: sonst trifft der nächste
+            // Klick durch das Mesh-Loch den Fels dahinter und die Schlagzahl stimmt nicht.
+            bool preserveHitBox = GetComponent<MineableBlock>() != null;
+
             Collider[] colliders = GetComponents<Collider>();
             for (int i = 0; i < colliders.Length; i++)
             {
                 if (colliders[i] is MeshCollider)
+                    continue;
+                if (preserveHitBox && colliders[i] is BoxCollider)
                     continue;
                 colliders[i].enabled = false;
             }

@@ -9,18 +9,24 @@ using CaveSystem;
 
 public class MiningTool : MonoBehaviour
 {
-    [Tooltip("Länge des Mausstrahls von der Kamera bis zum Block.")]
+    [Tooltip("Länge des Mausstrahls von der Kamera bis zum Block (Third- und First-Person).")]
     public float aimRayDistance = 40f;
 
-    [Tooltip("Abbau nur, wenn der aktive Zwerg höchstens so weit vom Treffer entfernt ist.")]
+    [Tooltip("Fallback / Anzeige; Abbau nutzt min/maxMineDistance.")]
     public float miningRange = 4.16f;
+
+    [Tooltip("Mindestabstand Zwerg → Trefferpunkt für Abbau.")]
+    public float minMineDistance = 0.85f;
+
+    [Tooltip("Maximalabstand Zwerg → Trefferpunkt für Abbau.")]
+    public float maxMineDistance = 4.16f;
 
     [Tooltip("Steinbrocken. Leer erzeugt zur Laufzeit einfache Brocken.")]
     public GameObject stoneChunkPrefab;
 
     public int chunksPerHit = 2;
 
-    [Tooltip("Radius der herausgebrochenen Kugel. Die Kugel sitzt in der Wand, damit dahinter Fels stehen bleibt.")]
+    [Tooltip("Radius der herausgebrochenen Kugel.")]
     public float carveRadius = 0.5f;
 
     public LayerMask blockLayerMask = ~0;
@@ -28,17 +34,48 @@ public class MiningTool : MonoBehaviour
     public ResourceHud hud;
     public Text crosshair;
 
+    [Header("Abstands-Feedback")]
+    [Tooltip("Optionales UI-Textfeld. Leer → wird unter dem Canvas angelegt.")]
+    public Text distanceFeedbackLabel;
+
+    [Tooltip("Anzeigedauer des Abstands-Texts in Sekunden.")]
+    public float distanceFeedbackSeconds = 1f;
+
     Color crosshairColor = Color.white;
     static readonly RaycastHit[] AimHits = new RaycastHit[32];
+    Coroutine crosshairRoutine;
+    CanvasGroup distanceFeedbackGroup;
+    float distanceFeedbackHideAt = -1f;
 
     void Awake()
     {
+        NormalizeDistances();
         if (crosshair != null)
             crosshairColor = crosshair.color;
+        EnsureDistanceFeedbackLabel();
+    }
+
+    void OnEnable()
+    {
+        NormalizeDistances();
+        EnsureDistanceFeedbackLabel();
+    }
+
+    void NormalizeDistances()
+    {
+        if (maxMineDistance < 0.1f)
+            maxMineDistance = Mathf.Max(0.1f, miningRange);
+        if (minMineDistance < 0f)
+            minMineDistance = 0f;
+        if (minMineDistance > maxMineDistance)
+            minMineDistance = Mathf.Max(0f, maxMineDistance - 0.1f);
     }
 
     void Update()
     {
+        // Feedback zeitgesteuert ohne Coroutine-Abhängigkeit vom aktiven GO.
+        TickDistanceFeedback();
+
         bool clicked = TryReadPrimaryClick(out Vector2 screenPosition);
         bool keyed = WasStrikeKeyPressed();
         if (!clicked && !keyed)
@@ -58,13 +95,26 @@ public class MiningTool : MonoBehaviour
         Ray ray = keyed || cam == null
             ? ForwardRay(gnome)
             : cam.ScreenPointToRay(screenPosition);
-        if (!TryGetStrikeHit(ray, gnome, out RaycastHit hit))
+
+        if (!TryGetStrikeHit(ray, gnome, out RaycastHit hit, out MineableBlock block))
             return;
 
-        if (!IsWithinMiningRange(gnome, hit.collider))
-            return;
+        float distance = DistanceFromGnome(gnome, hit.point);
 
-        MineableBlock block = hit.collider.GetComponentInParent<MineableBlock>();
+        if (distance < minMineDistance)
+        {
+            ShowDistanceFeedback("zu nah");
+            return;
+        }
+
+        if (distance > maxMineDistance)
+        {
+            ShowDistanceFeedback("zu weit");
+            return;
+        }
+
+        ShowDistanceFeedback("ok");
+
         if (faceGnomeTowardBlock)
         {
             Vector3 aim = hit.point - gnome.transform.position;
@@ -72,8 +122,7 @@ public class MiningTool : MonoBehaviour
         }
 
         ApplyMining(hit, block);
-        StopAllCoroutines();
-        StartCoroutine(FlashCrosshair());
+        FlashCrosshairOnce();
     }
 
     public bool TryMineBlock(MineableBlock block)
@@ -83,18 +132,25 @@ public class MiningTool : MonoBehaviour
 
         GnomePlayerController gnome = GnomePlayerController.ActiveTarget;
         Collider blockCollider = block.GetComponent<Collider>();
-        if (gnome == null || blockCollider == null || !IsWithinMiningRange(gnome, blockCollider))
+        if (blockCollider == null)
+            blockCollider = block.GetComponentInChildren<Collider>();
+        if (gnome == null || blockCollider == null)
+            return false;
+
+        Vector3 origin = GnomeOrigin(gnome);
+        Vector3 closest = ClosestColliderPoint(blockCollider, origin);
+        float distance = Vector3.Distance(origin, closest);
+        if (distance < minMineDistance || distance > maxMineDistance)
             return false;
 
         gnome.FaceWorldDirection(block.transform.position - gnome.transform.position);
         RaycastHit hit = new RaycastHit();
-        Vector3 origin = gnome.transform.position + Vector3.up;
         Vector3 toBlock = blockCollider.bounds.center - origin;
-        if (Physics.Raycast(origin, toBlock.normalized, out hit, miningRange + 1f, blockLayerMask, QueryTriggerInteraction.Ignore))
+        if (Physics.Raycast(origin, toBlock.normalized, out hit, maxMineDistance + 1f, blockLayerMask, QueryTriggerInteraction.Ignore))
             return StrikeAndMine(gnome, hit, block);
 
-        hit.point = ClosestColliderPoint(blockCollider, origin);
-        hit.normal = (origin - hit.point).normalized;
+        hit.point = closest;
+        hit.normal = (origin - closest).normalized;
         return StrikeAndMine(gnome, hit, block);
     }
 
@@ -107,7 +163,6 @@ public class MiningTool : MonoBehaviour
             GnomeAxeSwing swing = gnome.GetComponent<GnomeAxeSwing>();
             if (swing == null)
                 swing = gnome.gameObject.AddComponent<GnomeAxeSwing>();
-
             swing.Play();
         }
 
@@ -118,33 +173,62 @@ public class MiningTool : MonoBehaviour
     bool ApplyMining(RaycastHit hit, MineableBlock block)
     {
         SpawnStoneChunks(hit);
-        CarveHole(hit);
 
-        if (block == null)
-            return false;
-
-        bool broken = block.Mine();
-        if (broken)
+        if (block != null)
         {
-            if (hud != null)
-                hud.Add(block.kind);
-            Destroy(block.gameObject);
+            // Kammerwände: wie Gänge aushöhlen UND Schläge zählen.
+            // BoxCollider bleibt aktiv (siehe CarveableSolid), damit Treffer nicht auf den Fels durchrutschen.
+            if (block is MineableProBuilderBlock)
+                CarveMineableShell(hit, block);
+
+            bool broken = block.Mine();
+            if (broken)
+            {
+                if (hud != null)
+                    hud.Add(block.kind);
+                Destroy(block.gameObject);
+            }
+
+            return broken;
         }
 
-        return broken;
+        CarveHole(hit);
+        return false;
+    }
+
+    void CarveMineableShell(RaycastHit hit, MineableBlock block)
+    {
+        if (block == null)
+            return;
+
+        float radius = Mathf.Clamp(carveRadius, 0.35f, 0.7f);
+        CarveableSolid solid = block.GetComponent<CarveableSolid>();
+        if (solid == null)
+            solid = block.gameObject.AddComponent<CarveableSolid>();
+        solid.Carve(hit.point, radius);
     }
 
     static Ray ForwardRay(GnomePlayerController gnome)
+    {
+        Vector3 origin = GnomeOrigin(gnome);
+        Vector3 direction = gnome.PlanarLookDirection;
+        if (direction.sqrMagnitude < 0.0001f)
+            direction = gnome.transform.forward;
+        return new Ray(origin, direction.normalized);
+    }
+
+    static Vector3 GnomeOrigin(GnomePlayerController gnome)
     {
         Vector3 origin = gnome.transform.position + Vector3.up * 1.05f;
         CharacterController body = gnome.GetComponent<CharacterController>();
         if (body != null)
             origin = gnome.transform.TransformPoint(body.center);
+        return origin;
+    }
 
-        Vector3 direction = gnome.PlanarLookDirection;
-        if (direction.sqrMagnitude < 0.0001f)
-            direction = gnome.transform.forward;
-        return new Ray(origin, direction.normalized);
+    static float DistanceFromGnome(GnomePlayerController gnome, Vector3 worldPoint)
+    {
+        return Vector3.Distance(GnomeOrigin(gnome), worldPoint);
     }
 
     void PlayPickaxeSwing(GnomePlayerController gnome)
@@ -152,7 +236,6 @@ public class MiningTool : MonoBehaviour
         Transform pickaxe = FindPickaxe(gnome);
         if (pickaxe == null && Camera.main != null)
             pickaxe = FindPickaxe(Camera.main.transform);
-
         if (pickaxe == null)
             return;
 
@@ -220,7 +303,6 @@ public class MiningTool : MonoBehaviour
         if (hit.collider == null)
             return;
 
-        // Schräge Stollenwände haben oft eine deutliche Y-Komponente. Nur Boden und Decke bleiben ausgenommen.
         CaveChunk chunk = hit.collider.GetComponentInParent<CaveChunk>();
         if (Mathf.Abs(hit.normal.y) > 0.82f && chunk == null)
             return;
@@ -236,17 +318,48 @@ public class MiningTool : MonoBehaviour
             return;
         }
 
-        if (hit.collider.GetComponentInParent<MineableBlock>() != null || !CanCarveSolid(hit.collider))
+        if (hit.collider.GetComponentInParent<MineableBlock>() != null)
             return;
 
-        CarveableSolid solid = hit.collider.GetComponent<CarveableSolid>();
-        if (solid == null)
-            solid = hit.collider.gameObject.AddComponent<CarveableSolid>();
-        solid.Carve(hit.point, radius);
+        if (CanCarveSolid(hit.collider))
+        {
+            CarveableSolid solid = hit.collider.GetComponent<CarveableSolid>();
+            if (solid == null)
+                solid = hit.collider.gameObject.AddComponent<CarveableSolid>();
+            solid.Carve(hit.point, radius);
+        }
 
-        CaveGenerator nearby = chunk != null ? null : FindAnyObjectByType<CaveGenerator>();
+        CarveRockBehind(hit.point, hit.normal, radius);
+
+        CaveGenerator nearby = FindAnyObjectByType<CaveGenerator>();
         if (nearby != null)
-            nearby.Carve(hit.point, radius);
+            nearby.Carve(hit.point, radius, -hit.normal);
+    }
+
+    static void CarveRockBehind(Vector3 point, Vector3 normal, float radius)
+    {
+        if (normal.sqrMagnitude < 0.0001f)
+            return;
+
+        Vector3 intoRock = -normal.normalized;
+        Vector3 probe = point + intoRock * (radius * 0.85f);
+        Collider[] hits = Physics.OverlapSphere(probe, radius * 0.55f, ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Collider col = hits[i];
+            if (col == null || !CanCarveSolid(col))
+                continue;
+            if (col.GetComponentInParent<MineableBlock>() != null)
+                continue;
+            if (col.name.IndexOf("Fels_", System.StringComparison.Ordinal) < 0
+                && col.GetComponent<CarveableSolid>() == null)
+                continue;
+
+            CarveableSolid solid = col.GetComponent<CarveableSolid>();
+            if (solid == null)
+                solid = col.gameObject.AddComponent<CarveableSolid>();
+            solid.Carve(probe, radius);
+        }
     }
 
     static bool CanCarveSolid(Collider col)
@@ -279,30 +392,132 @@ public class MiningTool : MonoBehaviour
         return chunk;
     }
 
-    bool TryGetStrikeHit(Ray ray, GnomePlayerController gnome, out RaycastHit hit)
+    bool TryGetStrikeHit(Ray ray, GnomePlayerController gnome, out RaycastHit hit, out MineableBlock block)
     {
         hit = default;
-        float distance = Mathf.Clamp(miningRange, 2.5f, 6f);
+        block = null;
+        float distance = Mathf.Max(aimRayDistance, maxMineDistance + 12f);
         int count = Physics.RaycastNonAlloc(ray, AimHits, distance, blockLayerMask, QueryTriggerInteraction.Ignore);
-        float nearest = float.PositiveInfinity;
-        bool found = false;
+        if (count <= 0)
+            return false;
+
+        float nearestAny = float.PositiveInfinity;
+        float nearestMineable = float.PositiveInfinity;
+        RaycastHit bestAny = default;
+        RaycastHit bestMineable = default;
+        bool foundAny = false;
+        bool foundMineable = false;
 
         for (int i = 0; i < count; i++)
         {
             Collider col = AimHits[i].collider;
-            if (col == null || IsGnomeCollider(col, gnome) || AimHits[i].distance >= nearest)
+            if (col == null || IsGnomeCollider(col, gnome))
+                continue;
+            if (col.isTrigger)
                 continue;
             if (col.GetComponentInParent<StoneChunk>() != null)
                 continue;
             if (col.GetComponentInParent<CaveDoor>() != null)
                 continue;
+            if (IsIgnorableProp(col))
+                continue;
 
-            nearest = AimHits[i].distance;
-            hit = AimHits[i];
-            found = true;
+            float d = AimHits[i].distance;
+            if (d < nearestAny)
+            {
+                nearestAny = d;
+                bestAny = AimHits[i];
+                foundAny = true;
+            }
+
+            MineableBlock mb = col.GetComponentInParent<MineableBlock>();
+            if (mb != null && d < nearestMineable)
+            {
+                nearestMineable = d;
+                bestMineable = AimHits[i];
+                foundMineable = true;
+            }
         }
 
-        return found;
+        if (!foundAny)
+            return false;
+
+        // Abbaubare Schale bevorzugt, auch wenn Fels knapp dahinter näher erscheint.
+        if (foundMineable && nearestMineable <= nearestAny + 1.5f)
+        {
+            hit = bestMineable;
+            block = bestMineable.collider.GetComponentInParent<MineableBlock>();
+            return true;
+        }
+
+        hit = bestAny;
+        block = hit.collider != null ? hit.collider.GetComponentInParent<MineableBlock>() : null;
+
+        // Fallback: Klick landet auf Fels hinter noch intakter Kammerwand → Schale zählen.
+        if (block == null && TryRetargetChamberShell(ray, ref hit, out MineableBlock shell))
+            block = shell;
+
+        return true;
+    }
+
+    static bool TryRetargetChamberShell(Ray ray, ref RaycastHit hit, out MineableBlock block)
+    {
+        block = null;
+        MineableProBuilderBlock[] shells = FindObjectsByType<MineableProBuilderBlock>(FindObjectsInactive.Exclude);
+        MineableProBuilderBlock best = null;
+        Collider bestCol = null;
+        float bestDist = 1.35f;
+
+        for (int i = 0; i < shells.Length; i++)
+        {
+            MineableProBuilderBlock shell = shells[i];
+            if (shell == null || shell.HitsLeft <= 0)
+                continue;
+
+            Collider col = shell.GetComponent<BoxCollider>();
+            if (col == null)
+                col = shell.GetComponent<Collider>();
+            if (col == null || !col.enabled)
+                continue;
+
+            Bounds bounds = col.bounds;
+            float rayDist = Vector3.Cross(ray.direction.normalized, bounds.center - ray.origin).magnitude;
+            if (rayDist > 1.25f)
+                continue;
+
+            float d = Vector3.Distance(hit.point, bounds.ClosestPoint(hit.point));
+            if (d < bestDist)
+            {
+                bestDist = d;
+                best = shell;
+                bestCol = col;
+            }
+        }
+
+        if (best == null || bestCol == null)
+            return false;
+
+        block = best;
+        Vector3 closest = ClosestColliderPoint(bestCol, hit.point);
+        hit.point = closest;
+        Vector3 n = (ray.origin - closest).normalized;
+        if (n.sqrMagnitude > 0.0001f)
+            hit.normal = n;
+        return true;
+    }
+
+    static bool IsIgnorableProp(Collider col)
+    {
+        string name = col.name;
+        if (name == "Kern" || name == "Halter")
+            return true;
+        if (name.StartsWith("Fackel_", System.StringComparison.Ordinal))
+            return true;
+        if (name.StartsWith("Grubenlampe_", System.StringComparison.Ordinal))
+            return true;
+        if (name.StartsWith("Lampe_", System.StringComparison.Ordinal))
+            return true;
+        return false;
     }
 
     static bool IsGnomeCollider(Collider col, GnomePlayerController gnome)
@@ -311,24 +526,139 @@ public class MiningTool : MonoBehaviour
         return hitTransform == gnome.transform || hitTransform.IsChildOf(gnome.transform);
     }
 
-    bool IsWithinMiningRange(GnomePlayerController gnome, Collider blockCollider)
-    {
-        Vector3 origin = gnome.transform.position;
-        CharacterController body = gnome.GetComponent<CharacterController>();
-        if (body != null)
-            origin = gnome.transform.TransformPoint(body.center);
-
-        Vector3 closest = ClosestColliderPoint(blockCollider, origin);
-        return (closest - origin).sqrMagnitude <= miningRange * miningRange;
-    }
-
     static Vector3 ClosestColliderPoint(Collider col, Vector3 origin)
     {
         MeshCollider mesh = col as MeshCollider;
         if (mesh != null && !mesh.convex)
             return col.bounds.ClosestPoint(origin);
-
         return col.ClosestPoint(origin);
+    }
+
+    void EnsureDistanceFeedbackLabel()
+    {
+        Canvas canvas = ResolveFeedbackCanvas();
+        if (distanceFeedbackLabel == null && canvas != null)
+        {
+            Transform existing = canvas.transform.Find("MineDistanceFeedback");
+            if (existing != null)
+                distanceFeedbackLabel = existing.GetComponent<Text>();
+        }
+
+        if (distanceFeedbackLabel == null)
+        {
+            if (canvas == null)
+                return;
+
+            GameObject go = new GameObject("MineDistanceFeedback", typeof(RectTransform));
+            go.transform.SetParent(canvas.transform, false);
+            RectTransform rect = go.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0.5f, 0.62f);
+            rect.anchorMax = new Vector2(0.5f, 0.62f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(520f, 80f);
+            rect.anchoredPosition = Vector2.zero;
+            distanceFeedbackLabel = go.AddComponent<Text>();
+        }
+
+        GameObject labelGo = distanceFeedbackLabel.gameObject;
+        labelGo.SetActive(true);
+
+        if (distanceFeedbackLabel.font == null)
+            distanceFeedbackLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (distanceFeedbackLabel.font == null)
+            distanceFeedbackLabel.font = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI", "Arial", "Helvetica" }, 36);
+
+        distanceFeedbackLabel.fontSize = 42;
+        distanceFeedbackLabel.fontStyle = FontStyle.Bold;
+        distanceFeedbackLabel.alignment = TextAnchor.MiddleCenter;
+        distanceFeedbackLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+        distanceFeedbackLabel.verticalOverflow = VerticalWrapMode.Overflow;
+        distanceFeedbackLabel.raycastTarget = false;
+        distanceFeedbackLabel.supportRichText = false;
+
+        distanceFeedbackGroup = labelGo.GetComponent<CanvasGroup>();
+        if (distanceFeedbackGroup == null)
+            distanceFeedbackGroup = labelGo.AddComponent<CanvasGroup>();
+        distanceFeedbackGroup.blocksRaycasts = false;
+        distanceFeedbackGroup.interactable = false;
+        distanceFeedbackGroup.ignoreParentGroups = true;
+
+        labelGo.transform.SetAsLastSibling();
+    }
+
+    Canvas ResolveFeedbackCanvas()
+    {
+        if (hud != null)
+        {
+            Canvas fromHud = hud.GetComponentInParent<Canvas>();
+            if (fromHud != null)
+                return fromHud;
+        }
+
+        if (crosshair != null)
+        {
+            Canvas fromCrosshair = crosshair.GetComponentInParent<Canvas>();
+            if (fromCrosshair != null)
+                return fromCrosshair;
+        }
+
+        Canvas[] all = FindObjectsByType<Canvas>(FindObjectsInactive.Exclude);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] != null && all[i].isActiveAndEnabled)
+                return all[i];
+        }
+
+        return null;
+    }
+
+    void ShowDistanceFeedback(string message)
+    {
+        EnsureDistanceFeedbackLabel();
+        if (distanceFeedbackLabel == null)
+            return;
+
+        distanceFeedbackLabel.gameObject.SetActive(true);
+        if (!distanceFeedbackLabel.enabled)
+            distanceFeedbackLabel.enabled = true;
+
+        distanceFeedbackLabel.text = message;
+        if (message == "ok")
+            distanceFeedbackLabel.color = new Color(0.45f, 1f, 0.45f, 1f);
+        else if (message == "zu weit")
+            distanceFeedbackLabel.color = new Color(1f, 0.82f, 0.3f, 1f);
+        else
+            distanceFeedbackLabel.color = new Color(1f, 0.4f, 0.35f, 1f);
+
+        if (distanceFeedbackGroup == null)
+            distanceFeedbackGroup = distanceFeedbackLabel.GetComponent<CanvasGroup>();
+        if (distanceFeedbackGroup != null)
+        {
+            distanceFeedbackGroup.alpha = 1f;
+            distanceFeedbackGroup.ignoreParentGroups = true;
+        }
+
+        distanceFeedbackHideAt = Time.unscaledTime + Mathf.Max(0.05f, distanceFeedbackSeconds);
+        distanceFeedbackLabel.transform.SetAsLastSibling();
+    }
+
+    void TickDistanceFeedback()
+    {
+        if (distanceFeedbackHideAt < 0f)
+            return;
+        if (distanceFeedbackLabel == null)
+        {
+            distanceFeedbackHideAt = -1f;
+            return;
+        }
+
+        if (Time.unscaledTime < distanceFeedbackHideAt)
+            return;
+
+        distanceFeedbackHideAt = -1f;
+        distanceFeedbackLabel.text = string.Empty;
+        if (distanceFeedbackGroup != null)
+            distanceFeedbackGroup.alpha = 0f;
     }
 
     bool TryReadPrimaryClick(out Vector2 screenPosition)
@@ -341,7 +671,6 @@ public class MiningTool : MonoBehaviour
         {
             if (!mouse.leftButton.wasPressedThisFrame)
                 return false;
-
             screenPosition = mouse.position.ReadValue();
             return true;
         }
@@ -350,7 +679,6 @@ public class MiningTool : MonoBehaviour
 #if ENABLE_LEGACY_INPUT_MANAGER
         if (!Input.GetMouseButtonDown(0))
             return false;
-
         screenPosition = Input.mousePosition;
         return true;
 #else
@@ -372,13 +700,22 @@ public class MiningTool : MonoBehaviour
         return false;
     }
 
+    void FlashCrosshairOnce()
+    {
+        if (crosshair == null)
+            return;
+        if (crosshairRoutine != null)
+            StopCoroutine(crosshairRoutine);
+        crosshairRoutine = StartCoroutine(FlashCrosshair());
+    }
+
     IEnumerator FlashCrosshair()
     {
         if (crosshair == null)
             yield break;
-
         crosshair.color = new Color(1f, 0.85f, 0.2f, 1f);
-        yield return new WaitForSeconds(0.12f);
+        yield return new WaitForSecondsRealtime(0.12f);
         crosshair.color = crosshairColor;
+        crosshairRoutine = null;
     }
 }
