@@ -2,7 +2,7 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// Stellt sicher, dass die drei Kammerwände die richtigen Schlagzahlen und BoxCollider haben.
+/// Kammerwände: Härte pro Loch — weich 1 / Gold 4 / hart 6 Schläge, danach Zähler neu.
 /// </summary>
 public static class ChamberMiningFix
 {
@@ -49,7 +49,7 @@ public static class ChamberMiningFix
     public static void FixFromMenu()
     {
         int fixedCount = ApplyWallSpecs(true);
-        Debug.Log("Chamber Mining: " + fixedCount + " Wände korrigiert (1 / 4 / 6 Treffer).");
+        Debug.Log("Chamber Mining: " + fixedCount + " Wände auf 1/4/6 Schläge vor Loch gesetzt.");
     }
 
     static void ApplyRuntimeFixes()
@@ -87,6 +87,30 @@ public static class ChamberMiningFix
             if (go.GetComponent<CaveSystem.CarveableSolid>() == null)
                 go.AddComponent<CaveSystem.CarveableSolid>();
 
+            count++;
+        }
+
+        // Goldader an der weichen Wand: 4 Schläge pro Loch, Ore-Brocken.
+        GameObject vein = GameObject.Find("Goldader_Weich");
+        if (vein != null)
+        {
+            MineableProBuilderBlock veinBlock = vein.GetComponent<MineableProBuilderBlock>();
+            if (veinBlock == null)
+                veinBlock = vein.AddComponent<MineableProBuilderBlock>();
+            veinBlock.maxHits = 4;
+            veinBlock.kind = BlockKind.Ore;
+            veinBlock.baseColor = new Color(0.949f, 0.769f, 0.098f, 1f);
+            veinBlock.ResetHitsFromMax();
+
+            BoxCollider veinBox = vein.GetComponent<BoxCollider>();
+            if (veinBox != null)
+            {
+                veinBox.enabled = true;
+                veinBox.isTrigger = false;
+            }
+
+            if (vein.GetComponent<CaveSystem.CarveableSolid>() == null)
+                vein.AddComponent<CaveSystem.CarveableSolid>();
             count++;
         }
 

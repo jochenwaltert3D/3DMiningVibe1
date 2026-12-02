@@ -11,11 +11,11 @@ public class MineableBlock : MonoBehaviour
 {
     public BlockKind kind = BlockKind.Stone;
 
-    [Tooltip("Gesamte Schlagzahl bis die Schicht abgebaut ist.")]
+    [Tooltip("Schläge pro Loch (Härte). Nach jedem Loch wird neu gezählt.")]
     [Min(1)]
     public int maxHits = 2;
 
-    [Tooltip("Verbleibende Schläge (Laufzeit). Startet immer bei maxHits.")]
+    [Tooltip("Verbleibende Schläge (nur Laufzeit).")]
     [System.NonSerialized]
     public int hitsRemaining = 2;
 
@@ -24,25 +24,26 @@ public class MineableBlock : MonoBehaviour
     Renderer cachedRenderer;
     MaterialPropertyBlock propertyBlock;
     bool initialized;
-    int playSession = -1;
-    static int globalPlaySession;
+    bool sessionBound;
+    int boundSession = int.MinValue;
+    static int playSession;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetPlaySessionStatic()
+    static void ResetStaticSession()
     {
-        globalPlaySession = 0;
+        playSession = 0;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    static void BumpPlaySession()
+    static void BeginPlaySession()
     {
-        globalPlaySession++;
+        playSession++;
     }
 
     protected virtual void Awake()
     {
         CacheRenderer();
-        BindPlaySession(true);
+        EnsureSessionHits(true);
         initialized = true;
         ApplyColor(baseColor);
     }
@@ -50,13 +51,14 @@ public class MineableBlock : MonoBehaviour
     protected virtual void OnEnable()
     {
         CacheRenderer();
-        BindPlaySession(true);
+        // Nur bei neuer Play-Session zurücksetzen — nicht mitten im Abbau.
+        EnsureSessionHits(false);
         ApplyColor(baseColor);
     }
 
     protected virtual void Start()
     {
-        BindPlaySession(true);
+        EnsureSessionHits(false);
     }
 
     void OnValidate()
@@ -67,13 +69,14 @@ public class MineableBlock : MonoBehaviour
             hitsRemaining = maxHits;
     }
 
-    void BindPlaySession(bool forceReset)
+    void EnsureSessionHits(bool force)
     {
-        if (forceReset || playSession != globalPlaySession)
-        {
-            playSession = globalPlaySession;
-            ResetHitsFromMax();
-        }
+        if (!force && sessionBound && boundSession == playSession)
+            return;
+
+        boundSession = playSession;
+        sessionBound = true;
+        ResetHitsFromMax();
     }
 
     public void ResetHitsFromMax()
@@ -87,14 +90,17 @@ public class MineableBlock : MonoBehaviour
     {
         get
         {
-            BindPlaySession(false);
+            EnsureSessionHits(false);
             return hitsRemaining;
         }
     }
 
+    /// <summary>
+    /// Ein Schlag. true = Schicht ist durchbrochen (Loch / Bruch).
+    /// </summary>
     public bool Mine()
     {
-        BindPlaySession(false);
+        EnsureSessionHits(false);
 
         if (!initialized)
         {
@@ -102,9 +108,15 @@ public class MineableBlock : MonoBehaviour
             initialized = true;
         }
 
+        if (hitsRemaining <= 0)
+            hitsRemaining = 1;
+
         hitsRemaining--;
         if (hitsRemaining <= 0)
+        {
+            hitsRemaining = 0;
             return true;
+        }
 
         StopAllCoroutines();
         StartCoroutine(Flash());

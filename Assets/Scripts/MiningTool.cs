@@ -113,15 +113,28 @@ public class MiningTool : MonoBehaviour
             return;
         }
 
-        ShowDistanceFeedback("ok");
-
         if (faceGnomeTowardBlock)
         {
             Vector3 aim = hit.point - gnome.transform.position;
             gnome.FaceWorldDirection(aim);
         }
 
-        ApplyMining(hit, block);
+        bool isChamberShell = block is MineableProBuilderBlock;
+        bool broken = ApplyMining(hit, block);
+        if (isChamberShell)
+        {
+            if (broken)
+                ShowDistanceFeedback("Loch!");
+            else if (block != null)
+                ShowDistanceFeedback("noch " + Mathf.Max(0, block.HitsLeft));
+            else
+                ShowDistanceFeedback("ok");
+        }
+        else
+        {
+            ShowDistanceFeedback("ok");
+        }
+
         FlashCrosshairOnce();
     }
 
@@ -172,40 +185,55 @@ public class MiningTool : MonoBehaviour
 
     bool ApplyMining(RaycastHit hit, MineableBlock block)
     {
-        SpawnStoneChunks(hit);
+        BlockKind chunkKind = block != null ? block.kind : BlockKind.Stone;
+        SpawnStoneChunks(hit, chunkKind);
 
         if (block != null)
         {
-            // Kammerwände: wie Gänge aushöhlen UND Schläge zählen.
-            // BoxCollider bleibt aktiv (siehe CarveableSolid), damit Treffer nicht auf den Fels durchrutschen.
-            if (block is MineableProBuilderBlock)
-                CarveMineableShell(hit, block);
+            // Härte pro Loch: nach maxHits Schlägen entsteht EIN Loch, Zähler startet neu.
+            bool holeReady = block.Mine();
+            if (!holeReady)
+                return false;
 
-            bool broken = block.Mine();
-            if (broken)
+            MineableProBuilderBlock chamber = block as MineableProBuilderBlock;
+            if (chamber != null)
             {
+                OpenChamberHole(hit, chamber);
                 if (hud != null)
                     hud.Add(block.kind);
-                Destroy(block.gameObject);
+                return true;
             }
 
-            return broken;
+            if (hud != null)
+                hud.Add(block.kind);
+            DestroyPlayOrEditor(block.gameObject);
+            return true;
         }
 
         CarveHole(hit);
         return false;
     }
 
-    void CarveMineableShell(RaycastHit hit, MineableBlock block)
+    static void DestroyPlayOrEditor(Object target)
     {
-        if (block == null)
+        if (target == null)
+            return;
+        if (Application.isPlaying)
+            Destroy(target);
+        else
+            DestroyImmediate(target);
+    }
+
+    void OpenChamberHole(RaycastHit hit, MineableProBuilderBlock chamber)
+    {
+        if (chamber == null)
             return;
 
         float radius = Mathf.Clamp(carveRadius, 0.35f, 0.7f);
-        CarveableSolid solid = block.GetComponent<CarveableSolid>();
-        if (solid == null)
-            solid = block.gameObject.AddComponent<CarveableSolid>();
-        solid.Carve(hit.point, radius);
+        chamber.OpenHole(hit.point, radius);
+
+        Vector3 normal = hit.normal.sqrMagnitude > 0.0001f ? hit.normal : Vector3.forward;
+        CarveRockBehind(hit.point, normal, radius);
     }
 
     static Ray ForwardRay(GnomePlayerController gnome)
@@ -265,22 +293,29 @@ public class MiningTool : MonoBehaviour
         return null;
     }
 
-    void SpawnStoneChunks(RaycastHit hit)
+    void SpawnStoneChunks(RaycastHit hit, BlockKind kind = BlockKind.Stone)
     {
+        if (!Application.isPlaying)
+            return;
         if (hit.normal.sqrMagnitude < 0.0001f && hit.point == Vector3.zero)
             return;
 
         int count = Mathf.Max(1, chunksPerHit);
         const float debrisScale = 0.34f;
         Vector3 origin = hit.point + hit.normal * 0.05f;
+        Color chunkColor = kind == BlockKind.Ore
+            ? new Color(0.949f, 0.769f, 0.098f, 1f)
+            : new Color(0.55f, 0.55f, 0.58f, 1f);
+
         for (int i = 0; i < count; i++)
         {
             Vector3 point = origin + Random.insideUnitSphere * 0.03f;
             GameObject chunk = stoneChunkPrefab != null
                 ? Instantiate(stoneChunkPrefab, point, Random.rotation)
                 : CreateFallbackChunk(point);
-            chunk.name = "StoneChunk";
+            chunk.name = kind == BlockKind.Ore ? "GoldChunk" : "StoneChunk";
             chunk.transform.localScale *= debrisScale;
+            ApplyChunkColor(chunk, chunkColor);
             Rigidbody body = chunk.GetComponent<Rigidbody>();
             if (body == null)
                 body = chunk.AddComponent<Rigidbody>();
@@ -296,6 +331,18 @@ public class MiningTool : MonoBehaviour
                 life = chunk.AddComponent<StoneChunk>();
             life.Arm(Random.Range(15f, 28f));
         }
+    }
+
+    static void ApplyChunkColor(GameObject chunk, Color color)
+    {
+        Renderer rend = chunk.GetComponent<Renderer>();
+        if (rend == null)
+            return;
+        MaterialPropertyBlock block = new MaterialPropertyBlock();
+        rend.GetPropertyBlock(block);
+        block.SetColor("_BaseColor", color);
+        block.SetColor("_Color", color);
+        rend.SetPropertyBlock(block);
     }
 
     void CarveHole(RaycastHit hit)
@@ -623,7 +670,7 @@ public class MiningTool : MonoBehaviour
             distanceFeedbackLabel.enabled = true;
 
         distanceFeedbackLabel.text = message;
-        if (message == "ok")
+        if (message == "ok" || message == "Loch!" || message.StartsWith("noch ", System.StringComparison.Ordinal))
             distanceFeedbackLabel.color = new Color(0.45f, 1f, 0.45f, 1f);
         else if (message == "zu weit")
             distanceFeedbackLabel.color = new Color(1f, 0.82f, 0.3f, 1f);

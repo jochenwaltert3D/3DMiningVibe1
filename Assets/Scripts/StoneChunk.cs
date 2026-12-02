@@ -16,6 +16,13 @@ public class StoneChunk : MonoBehaviour
             return;
 
         _armed = true;
+
+        if (!Application.isPlaying)
+        {
+            DestroyImmediate(gameObject);
+            return;
+        }
+
         Destroy(gameObject, lifetime);
     }
 
