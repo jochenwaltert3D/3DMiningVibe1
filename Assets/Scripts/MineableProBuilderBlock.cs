@@ -4,13 +4,23 @@ using CaveSystem;
 /// <summary>
 /// Kammer-Wandschale mit Härte pro Loch:
 /// Links weich=1, Stirn Gold=4, Rechts hart=6 Schläge — für jedes neue Loch neu gezählt.
-/// Die Wand bleibt stehen; nach einem Loch wird der Zähler zurückgesetzt.
+/// Goldader-Segmente unter "Goldader_Weich" werden beim Bruch entfernt (kein CarveableSolid),
+/// damit die restliche Ader stehen bleibt.
 /// </summary>
 [DisallowMultipleComponent]
 [RequireComponent(typeof(BoxCollider))]
 public class MineableProBuilderBlock : MineableBlock
 {
     bool openedHole;
+
+    public bool IsGoldVeinPiece
+    {
+        get
+        {
+            Transform p = transform.parent;
+            return p != null && p.name == "Goldader_Weich";
+        }
+    }
 
     protected override void Awake()
     {
@@ -36,23 +46,31 @@ public class MineableProBuilderBlock : MineableBlock
         if (box == null)
             box = gameObject.AddComponent<BoxCollider>();
         box.isTrigger = false;
-        // Vor dem ersten Loch: Box für zuverlässige Treffer.
-        // Danach nur MeshCollider, damit Klicks durch Löcher den Fels treffen.
         box.enabled = !openedHole;
 
         MeshCollider mesh = GetComponent<MeshCollider>();
         if (mesh != null)
             mesh.enabled = true;
 
-        if (GetComponent<CarveableSolid>() == null)
+        // CarveableSolid nur für echte Wandschalen, nicht für Goldader-Stücke.
+        if (!IsGoldVeinPiece && GetComponent<CarveableSolid>() == null)
             gameObject.AddComponent<CarveableSolid>();
     }
 
     /// <summary>
-    /// Schneidet ein Loch und setzt die Härte für das nächste Loch zurück.
+    /// Wand: Loch schnitzen und Zähler neu. Goldader-Stück: Objekt entfernen.
     /// </summary>
     public void OpenHole(Vector3 worldPoint, float radius)
     {
+        if (IsGoldVeinPiece)
+        {
+            if (Application.isPlaying)
+                Destroy(gameObject);
+            else
+                DestroyImmediate(gameObject);
+            return;
+        }
+
         CarveableSolid solid = GetComponent<CarveableSolid>();
         if (solid == null)
             solid = gameObject.AddComponent<CarveableSolid>();

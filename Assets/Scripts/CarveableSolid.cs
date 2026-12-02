@@ -28,14 +28,26 @@ namespace CaveSystem
             if (boundsCaptured)
                 return;
 
-            Collider body = GetComponent<Collider>();
             Renderer rend = GetComponent<Renderer>();
-            if (body != null)
-                worldBounds = body.bounds;
-            else if (rend != null)
+            Collider body = GetComponent<Collider>();
+            // Schalen möglichst dünn aus dem sichtbaren Mesh, nicht aus der dicken Hit-Box —
+            // sonst wächst das Carve-Mesh über aufliegende Adern (z.B. Goldader) und verdeckt sie.
+            if (rend != null)
                 worldBounds = rend.bounds;
+            else if (body != null)
+                worldBounds = body.bounds;
             else
                 worldBounds = new Bounds(transform.position, transform.lossyScale);
+
+            if (GetComponent<MineableProBuilderBlock>() != null)
+            {
+                Vector3 ext = worldBounds.extents;
+                // Leicht nach innen, damit die Vorderfläche Adern nicht einschließt.
+                ext.x = Mathf.Max(0.05f, ext.x * 0.98f);
+                ext.y = Mathf.Max(0.05f, ext.y * 0.98f);
+                ext.z = Mathf.Max(0.05f, ext.z * 0.72f);
+                worldBounds.extents = ext;
+            }
 
             boundsCaptured = true;
         }
@@ -84,7 +96,8 @@ namespace CaveSystem
 
         Mesh BuildMesh()
         {
-            const float margin = 0.65f;
+            // Wenig Rand bei Kammer-Schalen, sonst verschluckt das neue Mesh die Goldader.
+            float margin = GetComponent<MineableProBuilderBlock>() != null ? 0.04f : 0.65f;
             Vector3 size = worldBounds.size + Vector3.one * (margin * 2f);
             float span = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
             int cells = Mathf.Clamp(Mathf.CeilToInt(span / 0.3f), 8, 36);

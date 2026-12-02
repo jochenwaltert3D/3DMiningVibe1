@@ -229,11 +229,45 @@ public class MiningTool : MonoBehaviour
         if (chamber == null)
             return;
 
+        bool goldPiece = chamber.IsGoldVeinPiece;
         float radius = Mathf.Clamp(carveRadius, 0.35f, 0.7f);
         chamber.OpenHole(hit.point, radius);
 
+        // Wandloch: Fels dahinter. Goldstück: Ader-Root nicht anfassen.
+        if (goldPiece)
+            return;
+
         Vector3 normal = hit.normal.sqrMagnitude > 0.0001f ? hit.normal : Vector3.forward;
         CarveRockBehind(hit.point, normal, radius);
+
+        // Sicherstellen, dass die Goldader nach einem Wand-Carve noch aktiv vor der Wand sitzt.
+        KeepGoldVeinInFrontOfSoftWall();
+    }
+
+    static void KeepGoldVeinInFrontOfSoftWall()
+    {
+        GameObject wall = GameObject.Find("Kammer_Wand_Links");
+        GameObject vein = GameObject.Find("Goldader_Weich");
+        if (wall == null || vein == null)
+            return;
+
+        if (!vein.activeSelf)
+            vein.SetActive(true);
+
+        Transform wallParent = wall.transform.parent;
+        if (wallParent != null && vein.transform.parent != wallParent)
+            vein.transform.SetParent(wallParent, true);
+
+        Vector3 target = wall.transform.position + wall.transform.forward * 0.22f;
+        if ((vein.transform.position - target).sqrMagnitude > 0.01f)
+            vein.transform.position = target;
+
+        for (int i = 0; i < vein.transform.childCount; i++)
+        {
+            Transform child = vein.transform.GetChild(i);
+            if (child != null && !child.gameObject.activeSelf)
+                child.gameObject.SetActive(true);
+        }
     }
 
     static Ray ForwardRay(GnomePlayerController gnome)
@@ -489,16 +523,30 @@ public class MiningTool : MonoBehaviour
         if (!foundAny)
             return false;
 
-        // Abbaubare Schale bevorzugt, auch wenn Fels knapp dahinter näher erscheint.
-        if (foundMineable && nearestMineable <= nearestAny + 1.5f)
+        // Mineable nur leicht bevorzugen. Großer Bonus (1.5m) hat Goldader-Treffer
+        // vor die weiche Wand gezogen und die Ader „weggeschnitzt“.
+        if (foundMineable && nearestMineable <= nearestAny + 0.12f)
         {
             hit = bestMineable;
             block = bestMineable.collider.GetComponentInParent<MineableBlock>();
             return true;
         }
 
+        // Fels hinter einer noch intakten Schale: Schale wählen, wenn knapp dahinter.
         hit = bestAny;
         block = hit.collider != null ? hit.collider.GetComponentInParent<MineableBlock>() : null;
+        if (block == null && foundMineable && nearestMineable <= nearestAny + 1.25f)
+        {
+            string n = bestAny.collider != null ? bestAny.collider.name : string.Empty;
+            bool looksLikeRock = n.IndexOf("Fels_", System.StringComparison.Ordinal) >= 0
+                || bestAny.collider.GetComponentInParent<CarveableSolid>() != null;
+            if (looksLikeRock)
+            {
+                hit = bestMineable;
+                block = bestMineable.collider.GetComponentInParent<MineableBlock>();
+                return true;
+            }
+        }
 
         // Fallback: Klick landet auf Fels hinter noch intakter Kammerwand → Schale zählen.
         if (block == null && TryRetargetChamberShell(ray, ref hit, out MineableBlock shell))
